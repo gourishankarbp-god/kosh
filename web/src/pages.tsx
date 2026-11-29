@@ -5,7 +5,7 @@ import { firstKeptMonth, istMonth } from './db'
 import {
   accounts, accountLabel, addMonths, balanceOf, budgetImpact, budgetStatus, byTopCategory, cashAccount, categories, categoryPath, compact, counted, csvEscape,
   downloadText, expenseLines, flows, fmtDay, fromIstDate, fyLabel, fyMonths, fyStart, greeting, inMonth, investmentHistory, istDate, METHODS, money,
-  monthLabel, monthRange, monthTotals, moneySummary, nextDue, parseRupees, PLAN_KINDS, REVIEW_STATUSES, thisMonth, totals, txns, TYPES, FREQUENCIES,
+  monthLabel, monthRange, upcomingBudgets, budgetStartChoices, monthTotals, moneySummary, nextDue, parseRupees, PLAN_KINDS, REVIEW_STATUSES, thisMonth, totals, txns, TYPES, FREQUENCIES,
   debitCards, debitCardLink, isDebitCard, resolveSpendAccount,
   type Account, type Category, type Txn,
 } from './logic'
@@ -43,8 +43,8 @@ function BudgetImpact({ lines, dateMillis, exclude, counts }: { lines: { categor
 }
 const Empty = ({ children }: { children: ReactNode }) => <p className="empty">{children}</p>
 
-function MonthSwitch({ ym, set }: { ym: string; set: (s: string) => void }) {
-  return <div className="month"><button onClick={() => set(addMonths(ym, -1))}>‹</button><b>{monthLabel(ym)}</b><button disabled={ym >= thisMonth()} onClick={() => set(addMonths(ym, 1))}>›</button></div>
+function MonthSwitch({ ym, set, max }: { ym: string; set: (s: string) => void; max?: string }) {
+  return <div className="month"><button onClick={() => set(addMonths(ym, -1))}>‹</button><b>{monthLabel(ym)}</b><button disabled={ym >= (max ?? thisMonth())} onClick={() => set(addMonths(ym, 1))}>›</button></div>
 }
 
 function CategorySelect({ value, onChange, kinds, allowEmpty }: { value: string | null; onChange: (v: string | null) => void; kinds?: string[]; allowEmpty?: boolean }) {
@@ -420,21 +420,32 @@ export function Cash() {
 
 // ====================================================================== Budgets
 export function Budgets() {
-  const db = useDb(); const [ym, setYm] = useState(thisMonth())
+  const db = useDb(); const now = thisMonth(); const [ym, setYm] = useState(now)
   const list = budgetStatus(db, ym)
+  const later = upcomingBudgets(db, ym)
+  const future = ym > now
   const [edit, setEdit] = useState<Row | null>(null)
-  const [cat, setCat] = useState<string | null>(null); const [lim, setLim] = useState(''); const [roll, setRoll] = useState(false)
-  const open = (b?: Row) => { setEdit(b ?? ({} as Row)); setCat(b?.categoryId ?? null); setLim(b ? String(b.monthlyLimitPaise / 100) : ''); setRoll(!!b?.rollover) }
+  const [cat, setCat] = useState<string | null>(null); const [lim, setLim] = useState(''); const [roll, setRoll] = useState(false); const [start, setStart] = useState(now)
+  const open = (b?: Row) => { setEdit(b ?? ({} as Row)); setCat(b?.categoryId ?? null); setLim(b ? String(b.monthlyLimitPaise / 100) : ''); setRoll(!!b?.rollover); setStart(b?.startMonth ?? (future ? ym : now)) }
+  // A budget is one row per category: picking a category that already has one replaces it.
+  const clash = cat && cat !== edit?.uid ? db.get('budgets', cat) : null
+  const choices = budgetStartChoices(now)
+  const startOptions = edit?.startMonth && edit.startMonth < now ? [edit.startMonth, ...choices] : choices
   return <Page title="Budgets" actions={<button className="primary" onClick={() => open()}>+ Set a budget</button>}>
-    <MonthSwitch ym={ym} set={setYm} />
-    {!list.length ? <Empty>No budgets yet. Set a monthly limit for any category; a parent category includes its subcategories.</Empty> :
-      <Card>{list.map(b => <div key={b.uid} className="budget" onClick={() => open(b)}><div className="kv"><b>{b.name}</b><span>{money(b.spent, { paise: false })} of {money(b.available, { paise: false })}{b.available > b.monthlyLimitPaise && <small> (incl. carry-over)</small>}</span></div><Bar pct={b.pct} warn={b.pct >= 100} /><small className={b.pct >= 100 ? 'err' : 'muted'}>{b.pct >= 100 ? `Over by ${money(b.spent - b.available)}` : `${money(b.available - b.spent)} left`}{b.pending > 0 && ` · ${money(b.pending, { paise: false })} more waiting in Review`}</small></div>)}</Card>}
+    <MonthSwitch ym={ym} set={setYm} max={addMonths(now, 24)} />
+    {future && <p className="muted">Planning ahead: this is how {monthLabel(ym)} will start. Spending is counted, and any carry-over added, once the month begins.</p>}
+    {!list.length ? <Empty>{later.length || db.rows('budgets').length ? `No budgets apply in ${monthLabel(ym)}.` : 'No budgets yet. Set a monthly limit for any category; a parent category includes its subcategories. You can also start one from a future month.'}</Empty> :
+      <Card title={future ? `Budgets in ${monthLabel(ym)}` : undefined}>{list.map(b => <div key={b.uid} className="budget" onClick={() => open(b)}><div className="kv"><b>{b.name}{b.startMonth === ym && ym !== now && <small className="muted"> · starts this month</small>}</b><span>{money(b.spent, { paise: false })} of {money(b.available, { paise: false })}{b.available > b.monthlyLimitPaise && <small> (incl. carry-over)</small>}</span></div><Bar pct={b.pct} warn={b.pct >= 100} /><small className={b.pct >= 100 ? 'err' : 'muted'}>{b.pct >= 100 ? `Over by ${money(b.spent - b.available)}` : `${money(b.available - b.spent)} left`}{b.pending > 0 && ` · ${money(b.pending, { paise: false })} more waiting in Review`}</small></div>)}</Card>}
+    {later.length > 0 && <Card title="Starting later">{later.map(b => <div key={b.uid} className="budget" onClick={() => open(b)}><div className="kv"><b>{b.name}</b><span>{money(b.monthlyLimitPaise, { paise: false })} a month</span></div><small className="muted">From {monthLabel(b.startMonth)}{b.rollover ? ' · carries unspent money forward' : ''} · on your phone it appears when that month begins</small></div>)}</Card>}
     {edit && <Modal title="Budget" onClose={() => setEdit(null)}>
       <Field label="Category"><CategorySelect value={cat} onChange={setCat} kinds={['EXPENSE']} allowEmpty={false} /></Field>
+      {clash && <p className="err">This category already has a budget of {money(clash.monthlyLimitPaise, { paise: false })} a month (from {monthLabel(clash.startMonth)}). Saving replaces it.</p>}
       <Field label="Monthly limit (₹)"><input inputMode="decimal" value={lim} onChange={e => setLim(e.target.value)} /></Field>
+      <Field label="Starts from"><select value={start} onChange={e => setStart(e.target.value)}>{startOptions.map(m => <option key={m} value={m}>{monthLabel(m)}{m < now ? ' (already running)' : m === now ? ' (this month)' : ''}</option>)}</select></Field>
+      <small className="muted">{start > now ? `Nothing is counted against it until 1 ${monthLabel(start)}. It shows under “Starting later” until then, and on your phone from that month.` : 'Counts from the 1st of the start month and repeats every month.'}{edit.uid && edit.startMonth <= now && start > now ? ' Moving the start to a later month removes it from this month until then.' : ''}</small>
       <label className="check"><input type="checkbox" checked={roll} onChange={e => setRoll(e.target.checked)} /> Carry unspent amount to next month</label>
       <footer>{edit.uid && <button className="danger" onClick={() => { db.remove('budgets', edit.uid); setEdit(null) }}>Remove</button>}<span className="grow" />
-        <button className="primary" disabled={!cat || !parseRupees(lim)} onClick={() => { db.put('budgets', { categoryId: cat, monthlyLimitPaise: parseRupees(lim), rollover: roll ? 1 : 0, startMonth: edit.startMonth ?? thisMonth() }); setEdit(null) }}>Save</button></footer>
+        <button className="primary" disabled={!cat || !parseRupees(lim)} onClick={() => { if (edit.uid && edit.uid !== cat) db.remove('budgets', edit.uid); db.put('budgets', { categoryId: cat, monthlyLimitPaise: parseRupees(lim), rollover: roll ? 1 : 0, startMonth: start }); setEdit(null) }}>Save</button></footer>
     </Modal>}
   </Page>
 }

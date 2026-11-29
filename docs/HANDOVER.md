@@ -173,7 +173,7 @@ Money is always **paise as Long/integer**. Dates are epoch millis; calendar logi
 | transaction_splits | id | transactionId, categoryId, amountPaise, note |
 | raw_messages | id | source, sender, body (emptied after retention), receivedAt, hash (unique), outcome, ignoreReason, confidence, transactionId |
 | audit_log | id | transactionId, at, action (CREATED/EDITED/MERGED/STATUS_*/DELETED…), before/after JSON |
-| budgets | categoryId | monthlyLimitPaise, rollover, startMonth (yyyy-MM) |
+| budgets | categoryId | monthlyLimitPaise, rollover, startMonth (yyyy-MM; may be a future month — a planned budget) |
 | recurring_rules | id | name, type, amountPaise, categoryId, merchantKey, accountId, frequency (MONTHLY/QUARTERLY/HALF_YEARLY/YEARLY/ONE_TIME), startDate, nextDueDate, lastPaidDate, remindDaysBefore, active |
 | savings_goals / goal_contributions | id | goals with target; contributions |
 | investments | id | kind (LIC/INSURANCE/BOND/FD/RD; legacy SIP/PPF rows may exist), name, institution, refLast4, startDate, maturityDate, ratePercent, installmentPaise, frequency, sumAssuredPaise, maturityAmountPaise, matchKeywords, status, note |
@@ -185,6 +185,8 @@ Money is always **paise as Long/integer**. Dates are epoch millis; calendar logi
 | sync_outbox | seq | tbl, localKey, op (U/D), at — filled by triggers |
 | sync_flag | id=1 | suppress (1 while applying remote changes so triggers don't echo) |
 | view expense_lines | — | Expense lines: split parts, else the transaction itself (category stats use this) |
+
+**Future budgets (web, Nov 2026).** A budget whose `startMonth` is later than the current month is a planned budget. Both clients already apply `startMonth <= month`, so no schema or phone change was needed: the web Budgets page lets you pick a start month up to 24 months ahead, browse future months and lists planned budgets under "Starting later"; the phone (whose month switcher stops at the current month) shows a planned budget from its start month. Carry-over is never projected into a future month (web `budgetStatus` adds it only for months up to the current one); the phone cannot show future months, so the rules agree. One budget per category is a schema limit: scheduling a *change* to an existing budget from a later month would need a new synced table (V5) and a phone release.
 
 **Loans and debit cards (web feature, stored in existing tables so the phone syncs them unchanged).** A loan is a `WALLET` account named `Lent · <person>` / `Borrowed · <person>` with `bank = 'Lent'|'Borrowed'`; lending, receiving back and paying back are `TRANSFER`s (category `transfers.people`) between the user's account and that loan account; "closing" a loan sets `archived = 1`. A debit card is a `WALLET` account with `bank = 'debit:<uid of the linked bank account>'` that never holds money — the web editor rewrites `accountId` to the linked bank account on save. The phone currently shows loans/cards as plain wallets (it counts loan balances in its wallet total) and has no UI for them; native phone screens would need a schema-free port of `web/src/loans.ts` plus `isLoanAcct` / `isDebitCard` filters in its account lists and totals.
 
