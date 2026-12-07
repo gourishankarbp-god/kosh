@@ -90,6 +90,10 @@ class SyncEngine(
             "goal_contributions" to mapOf("goalId" to "savings_goals"),
             "recurring_rules" to mapOf("accountId" to "accounts"),
             "documents" to mapOf("investmentId" to "investments"),
+            "attachments" to mapOf("transactionId" to "transactions"),
+            "shared_bills" to mapOf("paidById" to "people", "transactionId" to "transactions"),
+            "shared_bill_shares" to mapOf("billId" to "shared_bills", "personId" to "people"),
+            "settlements" to mapOf("fromPersonId" to "people", "toPersonId" to "people", "transactionId" to "transactions"),
         )
         private val STRING_KEYED = setOf("categories", "merchants", "budgets", "archive_index")
         private val OPS = Regex("""^ops-([A-Za-z0-9-]+)-(\d{10})\.kosh$""")
@@ -517,13 +521,14 @@ class SyncEngine(
     suspend fun syncDocuments(dir: java.io.File) {
         val remote = store.list("doc-").associateBy { it.name }
         val uploaded = state.uploadedDocs.toMutableSet()
-        for (d in db.extras().allDocuments()) {
-            val name = "doc-${d.fileKey}.kosh"
-            val local = java.io.File(dir, d.fileKey)
-            if (local.exists() && name !in remote && d.fileKey !in uploaded) {
-                store.upload(name, SyncCrypto.encrypt(key(), local.readBytes())); uploaded += d.fileKey
+        // Policy documents and transaction attachments (receipts) share the doc-<fileKey>.kosh files.
+        for (fileKey in db.extras().allDocuments().map { it.fileKey } + db.extras().allAttachments().map { it.fileKey }) {
+            val name = "doc-$fileKey.kosh"
+            val local = java.io.File(dir, fileKey)
+            if (local.exists() && name !in remote && fileKey !in uploaded) {
+                store.upload(name, SyncCrypto.encrypt(key(), local.readBytes())); uploaded += fileKey
             } else if (!local.exists() && name in remote) {
-                local.writeBytes(SyncCrypto.decrypt(key(), store.download(remote[name]!!.id))); uploaded += d.fileKey
+                local.writeBytes(SyncCrypto.decrypt(key(), store.download(remote[name]!!.id))); uploaded += fileKey
             }
         }
         state.uploadedDocs = uploaded

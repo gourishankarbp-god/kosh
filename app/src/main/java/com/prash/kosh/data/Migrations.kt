@@ -36,12 +36,32 @@ object Migrations {
         }
     }
 
+    /**
+     * v1.0.x -> v1.1: receipts attached to transactions, shared expenses (people, bills, shares, settlements).
+     * New tables only — phones still on 1.0.x skip records of tables they do not know, so mixed versions keep syncing.
+     */
+    val V3_TO_V4 = object : Migration(3, 4) {
+        override fun migrate(db: SupportSQLiteDatabase) { V4_CREATE.forEach(db::execSQL) }
+    }
+
+    val V4_CREATE: List<String> = listOf(
+        "CREATE TABLE IF NOT EXISTS `attachments` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `transactionId` INTEGER NOT NULL, `kind` TEXT NOT NULL, `name` TEXT NOT NULL, `mime` TEXT NOT NULL, `sizeBytes` INTEGER NOT NULL, `fileKey` TEXT NOT NULL, `addedAt` INTEGER NOT NULL)",
+        "CREATE INDEX IF NOT EXISTS `index_attachments_transactionId` ON `attachments` (`transactionId`)",
+        "CREATE TABLE IF NOT EXISTS `people` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `note` TEXT, `archived` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL)",
+        "CREATE TABLE IF NOT EXISTS `shared_bills` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `title` TEXT NOT NULL, `groupName` TEXT, `dateMillis` INTEGER NOT NULL, `totalPaise` INTEGER NOT NULL, `paidById` INTEGER, `splitMode` TEXT NOT NULL, `transactionId` INTEGER, `note` TEXT, `createdAt` INTEGER NOT NULL)",
+        "CREATE INDEX IF NOT EXISTS `index_shared_bills_transactionId` ON `shared_bills` (`transactionId`)",
+        "CREATE TABLE IF NOT EXISTS `shared_bill_shares` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `billId` INTEGER NOT NULL, `personId` INTEGER, `sharePaise` INTEGER NOT NULL)",
+        "CREATE INDEX IF NOT EXISTS `index_shared_bill_shares_billId` ON `shared_bill_shares` (`billId`)",
+        "CREATE TABLE IF NOT EXISTS `settlements` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `fromPersonId` INTEGER, `toPersonId` INTEGER, `amountPaise` INTEGER NOT NULL, `dateMillis` INTEGER NOT NULL, `transactionId` INTEGER, `note` TEXT)",
+    )
+
     /** Tables whose changes are synced, with the column that identifies a row locally. */
     val SYNCED_TABLES = linkedMapOf(
         "accounts" to "id", "categories" to "id", "merchants" to "key", "keyword_rules" to "id",
         "recurring_rules" to "id", "savings_goals" to "id", "investments" to "id", "budgets" to "categoryId",
         "transactions" to "id", "transaction_splits" to "id", "raw_messages" to "id", "audit_log" to "id",
         "investment_entries" to "id", "goal_contributions" to "id", "summaries" to "id", "documents" to "id",
+        "attachments" to "id", "people" to "id", "shared_bills" to "id", "shared_bill_shares" to "id", "settlements" to "id",
         "archive_index" to "month",
     )
 

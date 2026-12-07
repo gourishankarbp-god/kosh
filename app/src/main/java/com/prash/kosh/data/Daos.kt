@@ -303,6 +303,11 @@ interface ExtrasDao {
     @Query("DELETE FROM documents WHERE id = :id") suspend fun deleteDocument(id: Long)
     @Query("SELECT * FROM documents WHERE investmentId = :investmentId ORDER BY addedAt DESC") fun observeDocuments(investmentId: Long): Flow<List<DocumentEntity>>
     @Query("SELECT * FROM documents") suspend fun allDocuments(): List<DocumentEntity>
+    // attachments (receipts)
+    @Insert suspend fun insertAttachment(a: AttachmentEntity): Long
+    @Query("DELETE FROM attachments WHERE id = :id") suspend fun deleteAttachment(id: Long)
+    @Query("SELECT * FROM attachments WHERE transactionId = :txnId ORDER BY addedAt DESC") fun observeAttachments(txnId: Long): Flow<List<AttachmentEntity>>
+    @Query("SELECT * FROM attachments") suspend fun allAttachments(): List<AttachmentEntity>
     // archive index
     @Upsert suspend fun upsertArchive(a: ArchiveIndexEntity)
     @Query("SELECT * FROM archive_index ORDER BY month DESC") fun observeArchive(): Flow<List<ArchiveIndexEntity>>
@@ -324,4 +329,29 @@ interface SyncDao {
     @Query("INSERT OR IGNORE INTO sync_flag (id, suppress) VALUES (1, 0)") suspend fun ensureFlag()
     @Query("DELETE FROM sync_outbox") suspend fun clearAllOutbox()
     @Query("DELETE FROM sync_meta") suspend fun clearAllMeta()
+}
+
+@Dao
+interface SharedDao {
+    @Upsert suspend fun upsertPerson(p: PersonEntity): Long
+    @Query("SELECT * FROM people ORDER BY archived, name COLLATE NOCASE") fun observePeople(): Flow<List<PersonEntity>>
+    @Query("SELECT * FROM people") suspend fun people(): List<PersonEntity>
+    @Insert suspend fun insertBill(b: SharedBillEntity): Long
+    @Update suspend fun updateBill(b: SharedBillEntity)
+    @Query("DELETE FROM shared_bills WHERE id = :id") suspend fun deleteBill(id: Long)
+    @Query("SELECT * FROM shared_bills ORDER BY dateMillis DESC") fun observeBills(): Flow<List<SharedBillEntity>>
+    @Query("SELECT * FROM shared_bills") suspend fun bills(): List<SharedBillEntity>
+    @Insert suspend fun insertShares(s: List<SharedShareEntity>)
+    @Query("DELETE FROM shared_bill_shares WHERE billId = :billId") suspend fun deleteShares(billId: Long)
+    @Query("SELECT * FROM shared_bill_shares") fun observeShares(): Flow<List<SharedShareEntity>>
+    @Query("SELECT * FROM shared_bill_shares") suspend fun shares(): List<SharedShareEntity>
+    @Insert suspend fun insertSettlement(s: SettlementEntity): Long
+    @Query("DELETE FROM settlements WHERE id = :id") suspend fun deleteSettlement(id: Long)
+    @Query("SELECT * FROM settlements ORDER BY dateMillis DESC") fun observeSettlements(): Flow<List<SettlementEntity>>
+    @Query("SELECT * FROM settlements") suspend fun settlements(): List<SettlementEntity>
+    @Query("DELETE FROM people") suspend fun clearPeople()
+    @Query("DELETE FROM shared_bills") suspend fun clearBills()
+    @Query("DELETE FROM shared_bill_shares") suspend fun clearShares()
+    @Query("DELETE FROM settlements") suspend fun clearSettlements()
+    suspend fun clearAll() { clearShares(); clearBills(); clearSettlements(); clearPeople() }
 }

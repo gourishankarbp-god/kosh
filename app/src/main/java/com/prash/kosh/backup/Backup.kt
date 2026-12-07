@@ -10,6 +10,10 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.prash.kosh.KoshApp
+import com.prash.kosh.data.PersonEntity
+import com.prash.kosh.data.SharedBillEntity
+import com.prash.kosh.data.SharedShareEntity
+import com.prash.kosh.data.SettlementEntity
 import com.prash.kosh.data.AccountEntity
 import com.prash.kosh.data.AppDatabase
 import com.prash.kosh.data.AuditLogEntity
@@ -57,6 +61,11 @@ data class BackupData(
     val goalContributions: List<GoalContributionEntity> = emptyList(),
     val investments: List<InvestmentEntity> = emptyList(),
     val investmentEntries: List<InvestmentEntryEntity> = emptyList(),
+    // Added in 1.1 (shared expenses); empty when restoring an older backup.
+    val people: List<PersonEntity> = emptyList(),
+    val sharedBills: List<SharedBillEntity> = emptyList(),
+    val sharedShares: List<SharedShareEntity> = emptyList(),
+    val settlements: List<SettlementEntity> = emptyList(),
 ) {
     fun summary() = "${transactions.size} transactions, ${accounts.size} accounts, ${categories.size} categories, " +
         "${merchants.count { it.source == "USER" }} merchant rules, ${budgets.size} budgets, ${recurring.size} recurring payments, " +
@@ -124,6 +133,7 @@ class BackupManager(private val context: Context, private val db: AppDatabase) {
         budgets = db.budgets().all(), recurring = db.recurring().all(), goals = db.goals().all(),
         goalContributions = db.goals().allContributions(), investments = db.investments().all(),
         investmentEntries = db.investments().allEntries(),
+        people = db.shared().people(), sharedBills = db.shared().bills(), sharedShares = db.shared().shares(), settlements = db.shared().settlements(),
     )
 
     /** Writes the encrypted backup to the chosen Drive/OneDrive file and keeps 7 local copies. */
@@ -167,6 +177,9 @@ class BackupManager(private val context: Context, private val db: AppDatabase) {
             db.budgets().insertAll(data.budgets); db.recurring().insertAll(data.recurring)
             db.goals().insertAll(data.goals); db.goals().insertAllContributions(data.goalContributions)
             db.investments().insertAll(data.investments); db.investments().insertAllEntries(data.investmentEntries)
+            db.shared().clearAll()
+            data.people.forEach { db.shared().upsertPerson(it) }; data.sharedBills.forEach { db.shared().insertBill(it) }
+            db.shared().insertShares(data.sharedShares); data.settlements.forEach { db.shared().insertSettlement(it) }
         }
         KoshApp.get(context).repo.invalidateRules()
     }

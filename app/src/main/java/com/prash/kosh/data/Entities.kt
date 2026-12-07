@@ -248,6 +248,70 @@ data class DocumentEntity(
     val addedAt: Long,
 )
 
+/** A file attached to a transaction — usually a scanned paper receipt. Bytes live in app storage and in Drive (doc-<fileKey>.kosh). */
+@Serializable
+@Entity(tableName = "attachments", indices = [Index("transactionId")])
+data class AttachmentEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val transactionId: Long,
+    val kind: String = "RECEIPT",   // RECEIPT or FILE
+    val name: String,
+    val mime: String,
+    val sizeBytes: Long,
+    val fileKey: String,
+    val addedAt: Long,
+)
+
+/** Someone you share expenses with (shared expenses / IOUs). "Me" is never stored: null person = me. */
+@Serializable
+@Entity(tableName = "people")
+data class PersonEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val note: String? = null,
+    val archived: Boolean = false,
+    val createdAt: Long,
+)
+
+/** A group bill: who paid ([paidById], null = me) and the total. Each person's part is a [SharedShareEntity]. */
+@Serializable
+@Entity(tableName = "shared_bills", indices = [Index("transactionId")])
+data class SharedBillEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val title: String,
+    val groupName: String? = null,
+    val dateMillis: Long,
+    val totalPaise: Long,
+    val paidById: Long? = null,
+    val splitMode: String = "EQUAL",   // EQUAL, EXACT, PERCENT, SHARES (how it was entered; shares hold the result)
+    val transactionId: Long? = null,   // my own expense or payment for this bill, if recorded
+    val note: String? = null,
+    val createdAt: Long,
+)
+
+/** One person's part of a shared bill ([personId] null = my part). */
+@Serializable
+@Entity(tableName = "shared_bill_shares", indices = [Index("billId")])
+data class SharedShareEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val billId: Long,
+    val personId: Long? = null,
+    val sharePaise: Long,
+)
+
+/** Money handed over to settle up ([fromPersonId]/[toPersonId] null = me). */
+@Serializable
+@Entity(tableName = "settlements")
+data class SettlementEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val fromPersonId: Long? = null,
+    val toPersonId: Long? = null,
+    val amountPaise: Long,
+    val dateMillis: Long,
+    val transactionId: Long? = null,
+    val note: String? = null,
+)
+
 /** Totals for a month whose transactions were moved to the Drive archive. */
 @Serializable
 @Entity(tableName = "archive_index")
