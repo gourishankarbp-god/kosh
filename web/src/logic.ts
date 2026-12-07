@@ -15,7 +15,12 @@ export const METHODS = ['UPI', 'CARD', 'NETBANKING', 'NEFT', 'IMPS', 'RTGS', 'AT
 export const REVIEW_STATUSES = ['PENDING_VERIFICATION', 'NEEDS_REVIEW', 'SUSPECTED_DUPLICATE']
 
 // ---------------------------------------------------------------- money & dates
+/** Privacy mode: every amount shows as ₹ •••• (toggle with the eye button or the "p" key). Saved per browser. */
+export const privacy = { on: (() => { try { return localStorage.getItem('kosh.privacy') === '1' } catch { return false } })() }
+export function setPrivacy(on: boolean) { privacy.on = on; try { localStorage.setItem('kosh.privacy', on ? '1' : '0') } catch { /* private window */ } }
+export const MASK = '₹ ••••'
 export function money(paise: number, opts: { paise?: boolean } = {}): string {
+  if (privacy.on) return MASK
   const neg = paise < 0; const abs = Math.abs(paise)
   const rupees = Math.floor(abs / 100); const p = abs % 100
   const s = String(rupees); const last3 = s.slice(-3); const rest = s.slice(0, -3)
@@ -23,6 +28,7 @@ export function money(paise: number, opts: { paise?: boolean } = {}): string {
   return `${neg ? '−' : ''}₹${grouped}${opts.paise === false || p === 0 ? '' : '.' + String(p).padStart(2, '0')}`
 }
 export function compact(paise: number): string {
+  if (privacy.on) return MASK
   const r = paise / 100; const a = Math.abs(r)
   const t = (v: number) => (Math.round(v * 10) / 10).toString()
   return (r < 0 ? '−' : '') + (a >= 1e7 ? `₹${t(a / 1e7)}Cr` : a >= 1e5 ? `₹${t(a / 1e5)}L` : a >= 1e3 ? `₹${t(a / 1e3)}K` : `₹${Math.round(a)}`)

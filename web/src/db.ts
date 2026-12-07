@@ -1,5 +1,5 @@
 import { complete, REFS, STRING_KEYED, TABLES, TABLE_ORDER, V5_TABLES } from './schema'
-import { b64, decryptJson, deriveKey, encryptJson, Hlc, CHECK_TEXT, unb64, WrongPassphrase, decrypt, encrypt } from './crypto'
+import { b64, decryptJson, deriveKey, encryptJson, Hlc, CHECK_TEXT, unb64, WrongPassphrase, decrypt, encrypt, deriveRawKey, importRawKey, keyToPhrase, phraseToKey } from './crypto'
 import type { RemoteStore } from './remote'
 
 export type Row = Record<string, any> & { uid: string }
@@ -144,6 +144,35 @@ export class LocalDb {
     this.state.key = key
     await this.flush()
     return this.pull(store)
+  }
+
+  /** Joins with the 24-word recovery phrase instead of the passphrase. */
+  async connectWithPhrase(store: RemoteStore, phrase: string) {
+    const meta = await this.meta(store)
+    const key = await importRawKey(phraseToKey(phrase))
+    let check = ''
+    try { check = new TextDecoder().decode(await decrypt(key, unb64(meta.check))) } catch { /* wrong key */ }
+    if (check !== CHECK_TEXT) throw new WrongPassphrase()
+    this.state.key = key
+    await this.flush()
+    return this.pull(store)
+  }
+
+  /** The recovery phrase for this sync space. Needs the passphrase (the browser keeps the key non-exportable). */
+  async recoveryPhrase(store: RemoteStore, passphrase: string): Promise<string> {
+    const meta = await this.meta(store)
+    const raw = await deriveRawKey(passphrase, unb64(meta.salt))
+    const key = await importRawKey(raw)
+    let check = ''
+    try { check = new TextDecoder().decode(await decrypt(key, unb64(meta.check))) } catch { /* wrong */ }
+    if (check !== CHECK_TEXT) throw new WrongPassphrase()
+    return keyToPhrase(raw)
+  }
+
+  private async meta(store: RemoteStore) {
+    const f = (await store.list('kosh-meta')).find(x => x.name === 'kosh-meta.json')
+    if (!f) throw new Error('No Kosh data in this Google account yet. Turn on Sync in the Kosh phone app first.')
+    return JSON.parse(new TextDecoder().decode(await store.download(f.id)))
   }
 
   async disconnect(wipe: boolean) {

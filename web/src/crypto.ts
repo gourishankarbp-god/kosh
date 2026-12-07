@@ -1,3 +1,5 @@
+import { entropyToMnemonic, mnemonicToEntropy, validateMnemonic } from '@scure/bip39'
+import { wordlist } from '@scure/bip39/wordlists/english'
 // Same format as the phone (SyncCrypto.kt): "KSY1" | 12-byte IV | AES-256-GCM(gzip(data)), AAD "KSY1",
 // key = PBKDF2-HMAC-SHA256(passphrase, salt, 210 000, 256 bits).
 const MAGIC = new TextEncoder().encode('KSY1')
@@ -57,3 +59,19 @@ export class Hlc {
   static format(m: number, c: number, d: string) { return `${String(m).padStart(13, '0')}-${String(c).padStart(4, '0')}-${d}` }
   static parse(v: string): [number, number] | null { const p = v.split('-'); return p.length >= 3 ? [Number(p[0]), Number(p[1])] : null }
 }
+
+// ---------------------------------------------------------------- recovery phrase (Kosh 2.0)
+// The 32-byte sync key written as 24 standard BIP-39 English words (256 bits + 8-bit checksum). The same words
+// work on the phone (engine/RecoveryPhrase.kt). With them you can reconnect without remembering the passphrase.
+
+export async function deriveRawKey(passphrase: string, salt: Uint8Array): Promise<Uint8Array> {
+  const base = await subtle.importKey('raw', new TextEncoder().encode(passphrase), 'PBKDF2', false, ['deriveBits'])
+  return new Uint8Array(await subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: ITERATIONS }, base, 256))
+}
+export const keyToPhrase = (raw: Uint8Array) => entropyToMnemonic(raw, wordlist)
+export function phraseToKey(phrase: string): Uint8Array {
+  const clean = phrase.trim().toLowerCase().split(/\s+/).join(' ')
+  if (clean.split(' ').length !== 24 || !validateMnemonic(clean, wordlist)) throw new Error('Those words are not a valid Kosh recovery phrase. Check the spelling and order of all 24 words.')
+  return mnemonicToEntropy(clean, wordlist)
+}
+export const importRawKey = (raw: Uint8Array) => subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt'])
