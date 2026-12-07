@@ -18,6 +18,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.foundation.verticalScroll
@@ -304,99 +307,97 @@ fun AssistantScreen(main: MainViewModel, onBack: () -> Unit) {
     val ctx = LocalContext.current
     val app = KoshApp.get(ctx)
     val ai = app.ai
+    val rt = ai.runtime
     val scope = rememberCoroutineScope()
-    var hasKey by remember { mutableStateOf(ai.hasKey) }
-    var keyText by remember { mutableStateOf("") }
-    var model by remember { mutableStateOf(ai.model) }
-    var enabled by remember { mutableStateOf(ai.enabled) }
-    var question by remember { mutableStateOf("") }
-    var answer by remember { mutableStateOf<String?>(null) }
+    val st by ai.local.state.collectAsState()
+    var q by remember { mutableStateOf("") }
+    val chat = remember { mutableStateListOf<Triple<Boolean, String, String>>() } // (me, text, footer)
     var busy by remember { mutableStateOf<String?>(null) }
-    var summary by remember { mutableStateOf<com.prash.kosh.data.SummaryEntity?>(null) }
-    var unknownCount by remember { mutableStateOf(0) }
-    val suggestions = remember { mutableStateListOf<Pair<AiSuggestion, Boolean>>() }
-    var info by remember { mutableStateOf<String?>(null) }
-
-    LaunchedEffect(Unit) {
-        unknownCount = withContext(Dispatchers.IO) { ai.unknownMessages().size }
-        summary = withContext(Dispatchers.IO) { app.db.extras().summary(YearMonth.now().minusMonths(1).toString()) }
-    }
-    fun run(label: String, block: suspend () -> Unit) {
-        scope.launch { busy = label; info = null; try { block() } catch (e: Exception) { info = errText(e) }; busy = null }
+    var findings by remember { mutableStateOf<List<com.prash.kosh.ai.Finding>?>(null) }
+    var note by remember { mutableStateOf<String?>(null) }
+    var suggestions by remember { mutableStateOf<List<com.prash.kosh.ai.AiSuggestion>>(emptyList()) }
+    var summary by remember { mutableStateOf<String?>(null) }
+    var unknown by remember { mutableStateOf(0) }
+    var downloaded by remember { mutableStateOf(rt?.isDownloaded() == true) }
+    LaunchedEffect(st) { unknown = withContext(Dispatchers.IO) { ai.unknownMessages().size }; downloaded = rt?.isDownloaded() == true }
+    val ready = st is com.prash.kosh.ai.LlmState.Ready
+    fun send(text: String) {
+        if (text.isBlank() || busy != null) return
+        chat += Triple(true, text, ""); q = ""; busy = "ask"
+        scope.launch {
+            val r = try { withContext(Dispatchers.IO) { ai.ask(text) } } catch (e: Exception) { com.prash.kosh.ai.QaResult("Sorry — ${e.message}", emptyList(), true) }
+            chat += Triple(false, r.answer, (if (r.local) "Rules" else "On-device model") + if (r.tools.isNotEmpty()) " · looked up: " + r.tools.distinct().joinToString() else "")
+            busy = null
+        }
     }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { ScreenHeader("AI assistant", onBack) }
         item {
+            SectionCard(title = "On-device AI (free, private)") {
+                Text("Runs an open model on this phone. Nothing you ask or store is sent to any AI service, and there is no key or cost.", fontSize = 13.sp)
+                when (val s = st) {
+                    is com.prash.kosh.ai.LlmState.Downloading -> { LinearProgressIndicator(progress = { s.progress }, Modifier.fillMaxWidth().padding(vertical = 8.dp)); Text("Downloading ${(s.progress * 100).toInt()}%", fontSize = 13.sp)
+                        TextButton({ rt?.cancel() }) { Text("Pause") } }
+                    is com.prash.kosh.ai.LlmState.Initializing -> Text("Starting the model…", Modifier.padding(top = 8.dp))
+                    is com.prash.kosh.ai.LlmState.Ready -> Text("Ready: ${s.model}", Modifier.padding(top = 8.dp), fontWeight = FontWeight.SemiBold)
+                    is com.prash.kosh.ai.LlmState.Error -> Text(s.msg, Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
+                    is com.prash.kosh.ai.LlmState.Unsupported -> Text(s.reason, Modifier.padding(top = 8.dp), fontSize = 13.sp)
+                    else -> Text(if (downloaded) "Downloaded — not running." else "No model yet: answers come from built-in rules.", Modifier.padding(top = 8.dp), fontSize = 13.sp)
+                }
+                val spec = com.prash.kosh.ai.LiteRtProvider.MODELS.first()
+                Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    when {
+                        ready -> OutlinedButton({ scope.launch { rt?.stop() } }) { Text("Stop") }
+                        downloaded -> Button({ scope.launch { rt?.start() } }, enabled = st !is com.prash.kosh.ai.LlmState.Initializing) { Text("Start") }
+                        st !is com.prash.kosh.ai.LlmState.Downloading -> Button({ scope.launch { rt?.download() } }) { Text("Download (${spec.sizeMb / 1000.0} GB)") }
+                    }
+                    if (downloaded) TextButton({ scope.launch { rt?.delete(); downloaded = false } }) { Text("Delete model") }
+                }
+                Text("${spec.label}: ${spec.note} Downloads only on Wi-Fi. The model runs only while this is on; tap Stop to free memory.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        item {
             SectionCard(title = "Ask about your money") {
-                Text("Answers use monthly totals, categories and top merchants only — never account numbers, names or message text.", fontSize = 13.sp)
-                OutlinedTextField(question, { question = it }, Modifier.fillMaxWidth().padding(top = 8.dp), placeholder = { Text("e.g. How much did I spend on food delivery this year?") })
-                Button(enabled = hasKey && question.isNotBlank() && busy == null, modifier = Modifier.padding(top = 8.dp),
-                    onClick = { run("ask") { answer = withContext(Dispatchers.IO) { ai.ask(question) } } }) { Text(if (busy == "ask") "Thinking…" else "Ask") }
-                answer?.let { Text(it, Modifier.padding(top = 10.dp)) }
+                chat.forEach { (me, text, foot) ->
+                    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalAlignment = if (me) Alignment.End else Alignment.Start) {
+                        Text(text, Modifier.background(if (me) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(14.dp)).padding(10.dp),
+                            color = if (me) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface, fontSize = 14.sp)
+                        if (foot.isNotEmpty()) Text(foot, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                if (busy == "ask") Text("Thinking…", fontSize = 13.sp)
+                listOf("Compare my food spend this month vs last month", "What bills are due in the next 15 days?", "What are my balances?").forEach { s ->
+                    TextButton({ send(s) }) { Text(s, fontSize = 13.sp) }
+                }
+                OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth(), label = { Text("Your question") }, singleLine = true)
+                Button({ send(q) }, enabled = q.isNotBlank() && busy == null, modifier = Modifier.padding(top = 6.dp)) { Text("Ask") }
+            }
+        }
+        item {
+            SectionCard(title = "Subscriptions & unusual spending") {
+                Text("Double charges, subscriptions that got dearer, categories well above their usual level.", fontSize = 13.sp)
+                OutlinedButton({ busy = "audit"; scope.launch { val f = withContext(Dispatchers.IO) { ai.audit() }; findings = f; note = if (ready) withContext(Dispatchers.IO) { ai.auditNote(f) } else null; busy = null } },
+                    enabled = busy == null, modifier = Modifier.padding(top = 6.dp)) { Text(if (busy == "audit") "Checking…" else "Check now") }
+                findings?.let { f -> if (f.isEmpty()) Text("Nothing unusual found.", fontSize = 13.sp)
+                    f.forEach { x -> Column(Modifier.padding(vertical = 4.dp)) { Text(x.title, fontWeight = FontWeight.Medium); Text(x.detail, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) } } }
+                note?.let { Text(it, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp)) }
             }
         }
         item {
             SectionCard(title = "Monthly summary") {
-                val month = YearMonth.now().minusMonths(1)
-                summary?.let { Text(it.text, fontSize = 14.sp); Text(if (it.source == "AI") "Written by Gemini from your totals" else "Basic summary (add a Gemini key for a richer one)", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                OutlinedButton(enabled = busy == null, modifier = Modifier.padding(top = 8.dp), onClick = {
-                    run("sum") { summary = withContext(Dispatchers.IO) { ai.monthlySummary(month, force = true) } }
-                }) { Text(if (busy == "sum") "Writing…" else if (summary == null) "Summarise ${month.month.name.lowercase().replaceFirstChar(Char::uppercase)}" else "Write again") }
+                OutlinedButton({ busy = "sum"; scope.launch { summary = withContext(Dispatchers.IO) { ai.monthlySummary(force = true).text }; busy = null } }, enabled = busy == null) { Text("Write last month's summary") }
+                summary?.let { Text(it, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp)) }
             }
         }
         item {
             SectionCard(title = "Messages the rules could not read") {
-                Text("$unknownCount skipped message(s) mention an amount. Gemini can read them (with account numbers, phone numbers, UPI IDs and names masked). " +
-                    "Anything it finds goes to Review for your approval — nothing is added to your totals automatically.", fontSize = 13.sp)
-                Button(enabled = hasKey && unknownCount > 0 && busy == null, modifier = Modifier.padding(top = 8.dp), onClick = {
-                    run("read") {
-                        val s = withContext(Dispatchers.IO) { ai.readUnknown() }
-                        suggestions.clear(); suggestions.addAll(s.map { it to true })
-                        if (s.isEmpty()) info = "No transactions found in those messages."
-                    }
-                }) { Text(if (busy == "read") "Reading…" else "Read with AI") }
-                suggestions.forEachIndexed { i, (s, on) ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(on, { suggestions[i] = s to it })
-                        Column(Modifier.weight(1f)) {
-                            Text("${s.merchant ?: "Unknown"} · ${Money.format(s.amountPaise)}", fontWeight = FontWeight.Medium)
-                            Text("${s.type.lowercase()} · ${formatDay(s.dateMillis)} · ${s.categoryId ?: "no category"}", fontSize = 12.sp)
-                        }
-                    }
-                }
-                if (suggestions.isNotEmpty()) Button(modifier = Modifier.padding(top = 4.dp), onClick = {
-                    run("save") {
-                        val n = withContext(Dispatchers.IO) { ai.saveSuggestions(suggestions.filter { it.second }.map { it.first }) }
-                        suggestions.clear(); unknownCount = withContext(Dispatchers.IO) { ai.unknownMessages().size }
-                        info = "$n added to Review."
-                    }
-                }) { Text("Add selected to Review") }
-            }
-        }
-        info?.let { item { Text(it, color = MaterialTheme.colorScheme.primary) } }
-        item {
-            SectionCard(title = "Gemini settings") {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Use AI", Modifier.weight(1f)); Switch(enabled, { enabled = it; ai.enabled = it })
-                }
-                Text(if (hasKey) "API key saved (encrypted on this phone)." else "Paste a free API key from Google AI Studio (aistudio.google.com → Get API key).", fontSize = 13.sp)
-                OutlinedTextField(keyText, { keyText = it }, Modifier.fillMaxWidth(), label = { Text("Gemini API key") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
-                Text("Model", Modifier.padding(top = 8.dp), fontSize = 13.sp)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 4.dp)) {
-                    AiAgents.MODELS.take(2).forEach { m -> FilterChip(model == m, { model = m; ai.model = m }, label = { Text(m.removePrefix("gemini-"), fontSize = 11.sp) }) }
-                }
-                OutlinedTextField(model, { model = it }, Modifier.fillMaxWidth(), label = { Text("Model name (if Google renames models)") }, singleLine = true)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
-                    Button(onClick = {
-                        if (keyText.isNotBlank()) { ai.setKey(keyText); keyText = ""; hasKey = true }
-                        ai.model = model
-                        run("test") { info = "Gemini replied: " + withContext(Dispatchers.IO) { ai.test() } }
-                    }) { Text("Save & test") }
-                    if (hasKey) OutlinedButton(onClick = { ai.setKey(null); hasKey = false }) { Text("Remove key") }
-                }
-                Text("Free tier: Google may use free-tier requests to improve its products, which is why Kosh only sends masked or summarised data.",
-                    Modifier.padding(top = 8.dp), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("$unknown skipped message(s) mention an amount. The on-device model suggests payee and category; the amount comes from the message, and everything waits in Review.", fontSize = 13.sp)
+                OutlinedButton({ busy = "read"; scope.launch { suggestions = withContext(Dispatchers.IO) { ai.readUnknown() }; busy = null
+                    if (suggestions.isEmpty()) Toast.makeText(ctx, "No transactions found in those messages", Toast.LENGTH_SHORT).show() } },
+                    enabled = ready && unknown > 0 && busy == null, modifier = Modifier.padding(top = 6.dp)) { Text(if (busy == "read") "Reading…" else "Read them") }
+                suggestions.forEach { s -> Text("${formatDay(s.dateMillis)} · ${s.merchant ?: "—"} · ${Money.format(s.amountPaise)}", fontSize = 13.sp) }
+                if (suggestions.isNotEmpty()) Button({ scope.launch { val n = withContext(Dispatchers.IO) { ai.saveSuggestions(suggestions) }; suggestions = emptyList(); Toast.makeText(ctx, "$n sent to Review", Toast.LENGTH_SHORT).show() } }) { Text("Send to Review") }
             }
         }
     }

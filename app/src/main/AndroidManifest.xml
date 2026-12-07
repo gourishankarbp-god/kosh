@@ -26,6 +26,9 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.Kosh"
         tools:targetApi="35">
+        <!-- On-device AI (LiteRT-LM) may use the phone's GPU; these system libraries are optional. -->
+        <uses-native-library android:name="libvndksupport.so" android:required="false" />
+        <uses-native-library android:name="libOpenCL.so" android:required="false" />
 
         <activity
             android:name=".MainActivity"
