@@ -102,7 +102,8 @@ class MainActivity : FragmentActivity() {
     override fun onStart() {
         super.onStart()
         val settings = KoshApp.get(this).settings
-        if (settings.appLockEnabled && backgroundedAt != 0L && SystemClock.elapsedRealtime() - backgroundedAt > LOCK_AFTER_MS) {
+        applySecureScreen(settings.secureScreen)
+        if (settings.appLockEnabled && backgroundedAt != 0L && SystemClock.elapsedRealtime() - backgroundedAt >= settings.lockAfterSeconds * 1000L) {
             unlocked.value = false
         }
         if (!unlocked.value && settings.appLockEnabled) authenticate()
@@ -118,21 +119,16 @@ class MainActivity : FragmentActivity() {
     }
 
     private fun authenticate() {
-        val allowed = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) BIOMETRIC_WEAK or DEVICE_CREDENTIAL else BIOMETRIC_WEAK
         // No screen lock or biometrics set up on the phone: there is nothing to check against.
-        if (BiometricManager.from(this).canAuthenticate(allowed) != BiometricManager.BIOMETRIC_SUCCESS &&
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) { unlocked.value = true; return }
-        val prompt = BiometricPrompt(this, ContextCompat.getMainExecutor(this), object : BiometricPrompt.AuthenticationCallback() {
-            override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) { unlocked.value = true }
-        })
-        val info = BiometricPrompt.PromptInfo.Builder().setTitle("Unlock Kosh").apply {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) setAllowedAuthenticators(BIOMETRIC_WEAK or DEVICE_CREDENTIAL)
-            else @Suppress("DEPRECATION") setDeviceCredentialAllowed(true)
-        }.build()
-        prompt.authenticate(info)
+        if (!com.prash.kosh.security.Biometric.available(this)) { unlocked.value = true; return }
+        com.prash.kosh.security.Biometric.confirm(this, "Unlock Kosh") { unlocked.value = true }
     }
 
-    companion object { private const val LOCK_AFTER_MS = 2 * 60 * 1000L }
+    /** Hides the app in the recent-apps view and blocks screenshots when the owner turned that on. */
+    fun applySecureScreen(on: Boolean) {
+        if (on) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+    }
 }
 
 @Composable

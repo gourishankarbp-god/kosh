@@ -32,6 +32,10 @@ open class KoshApp : Application() {
     val userName by lazy { mutableStateOf(settings.userName) }
     fun setUserName(name: String) { settings.userName = name; userName.value = name.trim() }
 
+    /** Privacy mode (amounts shown as ₹ ••••). Money.format reads this, so screens redraw when it flips. */
+    val privacy by lazy { mutableStateOf(settings.privacyMode) }
+    fun setPrivacy(on: Boolean) { settings.privacyMode = on; privacy.value = on }
+
     fun setThemeMode(mode: String) {
         settings.themeMode = mode
         themeMode.value = mode
@@ -39,6 +43,7 @@ open class KoshApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        com.prash.kosh.engine.Money.hidden = { privacy.value }
         appScope.launch { repo.seedIfEmpty() }
         com.prash.kosh.notify.Notifications.createChannels(this)
         BackupManager.schedule(this)

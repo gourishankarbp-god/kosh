@@ -89,11 +89,14 @@ fun DashboardScreen(main: MainViewModel, vm: DashboardViewModel, onOpenTxn: (Lon
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
-            Column {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
                 Text(com.prash.kosh.engine.Metrics.greeting(now.toLocalTime()) + if (name.isNotBlank()) ", $name" else "",
                     style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                 Text(now.format(java.time.format.DateTimeFormatter.ofPattern("EEEE, d MMMM")), style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            com.prash.kosh.ui.components.PrivacyToggle()
             }
         }
         item {
@@ -204,6 +207,7 @@ fun TransactionsScreen(main: MainViewModel, vm: TransactionsViewModel, onOpenTxn
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Transactions", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                 if (!allTime) MonthSwitcher(month) { main.month.value = it }
+                com.prash.kosh.ui.components.PrivacyToggle()
             }
             OutlinedTextField(
                 value = q, onValueChange = { vm.query.value = it }, modifier = Modifier.fillMaxWidth(),
