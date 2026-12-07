@@ -1,5 +1,5 @@
-// Offline shell: cache the app files; data lives in IndexedDB; Google/Gemini calls always go to the network.
-const CACHE = 'kosh-v1'
+// Offline shell: cache the app files; data lives in IndexedDB; Google calls and model downloads always go to the network (WebLLM keeps models in its own cache).
+const CACHE = 'kosh-v2'
 self.addEventListener('install', e => self.skipWaiting())
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(n => n !== CACHE).map(n => caches.delete(n)))).then(() => self.clients.claim())))
 self.addEventListener('fetch', e => {

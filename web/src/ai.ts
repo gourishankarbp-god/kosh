@@ -1,7 +1,299 @@
+/**
+ * Kosh 2.0 AI: everything runs on this device. No API keys, nothing is sent to any AI service.
+ *
+ *  - LocalLlmProvider: an open model (Qwen 2.5, Apache-2.0) run by WebLLM in a Web Worker on the GPU (WebGPU).
+ *    It is downloaded once from Hugging Face into the browser cache; your data never leaves the browser.
+ *  - With no model (or no WebGPU), every agent still works with deterministic rules — same tools, plain answers.
+ *  - The model can only call read-only tools (below), so numbers come from your data, not from the model.
+ * Same tools, prompts and JSON contract as the phone (ai/LocalAi.kt).
+ */
 import type { LocalDb } from './db'
-import { addMonths, byTopCategory, categories, inMonth, monthTotals, thisMonth, txns, counted, money as fmt, categoryPath } from './logic'
+import {
+  accounts, addMonths, balanceOf, byTopCategory, categories, categoryPath, counted, expenseLines, flows, fromIstDate, istDate, monthLabel,
+  monthRange, monthTotals, money as fmt, thisMonth, txns, type Txn,
+} from './logic'
+import { investmentReturns, monthCalendar } from './v2'
+import { istMonth } from './db'
 
-/** Removes identifiers before anything is sent to Gemini (same rules as the phone). */
+// ====================================================================== provider
+export type LlmState =
+  | { kind: 'NotDownloaded' } | { kind: 'Downloading'; progress: number; text: string } | { kind: 'Initializing' }
+  | { kind: 'Ready'; model: string } | { kind: 'Unsupported'; reason: string } | { kind: 'Error'; msg: string }
+
+export interface LocalLlmProvider {
+  state: LlmState
+  /** Chat completion; resolves with the full reply. */
+  generate(system: string, messages: { role: 'user' | 'assistant'; content: string }[], opts?: { json?: boolean; maxTokens?: number }): Promise<string>
+}
+
+export const MODELS = [
+  { id: 'Qwen2.5-1.5B-Instruct-q4f16_1-MLC', label: 'Qwen 2.5 1.5B (recommended)', sizeMb: 1630, note: 'Better answers. About 1.6 GB download, needs ~2 GB of graphics memory.' },
+  { id: 'Qwen2.5-0.5B-Instruct-q4f16_1-MLC', label: 'Qwen 2.5 0.5B (small)', sizeMb: 950, note: 'Faster and lighter, simpler answers. About 1 GB.' },
+  { id: 'Llama-3.2-1B-Instruct-q4f16_1-MLC', label: 'Llama 3.2 1B', sizeMb: 880, note: 'About 0.9 GB. Llama 3.2 community licence.' },
+]
+const MODEL_KEY = 'kosh.localModel'
+
+type Listener = (s: LlmState) => void
+/** WebLLM in a dedicated worker (web/src/ai.worker.ts) so the page never freezes while the model thinks. */
+class WebLlm implements LocalLlmProvider {
+  state: LlmState = { kind: 'NotDownloaded' }
+  private engine: any = null
+  private listeners = new Set<Listener>()
+  private loading: Promise<void> | null = null
+  get modelId() { try { return localStorage.getItem(MODEL_KEY) || '' } catch { return '' } }
+  set modelId(v: string) { try { v ? localStorage.setItem(MODEL_KEY, v) : localStorage.removeItem(MODEL_KEY) } catch { /* ignore */ } }
+
+  subscribe(f: Listener) { this.listeners.add(f); return () => { this.listeners.delete(f) } }
+  private set(s: LlmState) { this.state = s; this.listeners.forEach(f => f(s)) }
+
+  supported(): string | null {
+    if (typeof navigator === 'undefined' || !(navigator as any).gpu) return 'This browser has no WebGPU, so a local model cannot run here. Use a recent Chrome or Edge on a computer. Everything else (and the rule-based answers) still works.'
+    return null
+  }
+
+  /** Is the chosen model already in this browser's cache? Then it loads without downloading. */
+  async isCached(id = this.modelId): Promise<boolean> {
+    if (!id) return false
+    try { const w = await import('@mlc-ai/web-llm'); return await w.hasModelInCache(id) } catch { return false }
+  }
+
+  /** Downloads (first time) and starts the model. Safe to call again; runs once. */
+  load(id = this.modelId || MODELS[0].id): Promise<void> {
+    const why = this.supported(); if (why) { this.set({ kind: 'Unsupported', reason: why }); return Promise.resolve() }
+    if (this.engine && this.state.kind === 'Ready' && this.modelId === id) return Promise.resolve()
+    if (this.loading) return this.loading
+    this.modelId = id
+    this.loading = (async () => {
+      try {
+        this.set({ kind: 'Downloading', progress: 0, text: 'Starting…' })
+        const w = await import('@mlc-ai/web-llm')
+        const worker = new Worker(new URL('./ai.worker.ts', import.meta.url), { type: 'module' })
+        this.engine = await w.CreateWebWorkerMLCEngine(worker, id, {
+          initProgressCallback: (p: { progress: number; text: string }) => this.set(p.progress >= 1 ? { kind: 'Initializing' } : { kind: 'Downloading', progress: p.progress, text: p.text }),
+        })
+        this.set({ kind: 'Ready', model: id })
+      } catch (e: any) { this.engine = null; this.set({ kind: 'Error', msg: String(e?.message ?? e) }) }
+      finally { this.loading = null }
+    })()
+    return this.loading
+  }
+
+  async unload() { try { await this.engine?.unload() } catch { /* ignore */ } this.engine = null; this.set({ kind: 'NotDownloaded' }) }
+
+  /** Removes the downloaded model files from this browser. */
+  async remove() {
+    const id = this.modelId; await this.unload()
+    if (id) { try { const w = await import('@mlc-ai/web-llm'); await w.deleteModelAllInfoInCache(id) } catch { /* ignore */ } }
+    this.modelId = ''
+  }
+
+  async generate(system: string, messages: { role: 'user' | 'assistant'; content: string }[], opts: { json?: boolean; maxTokens?: number } = {}) {
+    if (!this.engine) throw new Error('The local model is not loaded.')
+    const r = await this.engine.chat.completions.create({
+      messages: [{ role: 'system', content: system }, ...messages], temperature: 0.1, max_tokens: opts.maxTokens ?? 512,
+      ...(opts.json ? { response_format: { type: 'json_object' } } : {}),
+    })
+    return String(r.choices?.[0]?.message?.content ?? '')
+  }
+}
+export const llm = new WebLlm()
+/** The model if it is ready, else null (agents then use rules). */
+export const readyLlm = (): LocalLlmProvider | null => (llm.state.kind === 'Ready' ? llm : null)
+
+// ====================================================================== read-only tools
+const rupees = (p: number) => Math.round(p) / 100
+const clampDate = (s: unknown, fallback: string) => (typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : fallback)
+
+export const TOOLS = {
+  getSpendingByCategory(db: LocalDb, a: { startDate?: string; endDate?: string }) {
+    const today = istDate(Date.now()); const start = clampDate(a.startDate, today.slice(0, 8) + '01'); const end = clampDate(a.endDate, today)
+    const from = fromIstDate(start, 0), to = fromIstDate(end, 0) + 86_400_000 - 1; const cats = categories(db)
+    const m = new Map<string, number>()
+    for (const l of expenseLines(db, txns(db).filter(t => t.dateMillis >= from && t.dateMillis <= to))) {
+      const top = cats.get(l.categoryId)?.parentId ?? l.categoryId.split('.')[0]; const name = cats.get(top)?.name ?? top
+      m.set(name, (m.get(name) ?? 0) + l.amountPaise)
+    }
+    return { startDate: start, endDate: end, currency: 'INR', totalSpent: rupees([...m.values()].reduce((s, v) => s + v, 0)),
+      byCategory: [...m.entries()].sort((x, y) => y[1] - x[1]).map(([category, v]) => ({ category, amount: rupees(v) })) }
+  },
+  getAccountBalances(db: LocalDb) {
+    const f = flows(db)
+    return { currency: 'INR', accounts: accounts(db).map(a => ({ name: a.name, kind: a.kind, balance: rupees(a.kind === 'CARD' ? -balanceOf(a, f) : balanceOf(a, f)), note: a.kind === 'CARD' ? 'amount owed' : undefined })) }
+  },
+  searchTransactions(db: LocalDb, a: { query?: string; limit?: number }) {
+    const q = String(a.query ?? '').toLowerCase().trim(); const limit = Math.min(20, Math.max(1, Number(a.limit) || 10)); const cats = categories(db)
+    const list = txns(db).filter(t => counted(t) && (!q || [t.merchantName, t.note, categoryPath(t.categoryId, cats)].some(x => String(x ?? '').toLowerCase().includes(q))))
+      .sort((x, y) => y.dateMillis - x.dateMillis).slice(0, limit)
+    return { query: q, results: list.map(t => ({ date: istDate(t.dateMillis), type: t.type, payee: t.merchantName ?? '', category: categoryPath(t.categoryId, cats), amount: rupees(t.amountPaise) })) }
+  },
+  getUpcomingBills(db: LocalDb, a: { daysAhead?: number }) {
+    const days = Math.min(366, Math.max(1, Number(a.daysAhead) || 30)); const today = istDate(Date.now()); const until = istDate(Date.now() + days * 86_400_000)
+    const items = [thisMonth(), addMonths(thisMonth(), 1), addMonths(thisMonth(), 2), ...Array.from({ length: Math.ceil(days / 30) }, (_, i) => addMonths(thisMonth(), i + 3))]
+      .filter((v, i, arr) => arr.indexOf(v) === i).flatMap(m => monthCalendar(db, m)).filter(x => x.date >= today && x.date <= until && x.kind !== 'income')
+    return { from: today, to: until, bills: items.map(x => ({ date: x.date, name: x.name, kind: x.kind, amount: rupees(x.amountPaise) })), total: rupees(items.reduce((s, x) => s + x.amountPaise, 0)) }
+  },
+  getPortfolioSummary(db: LocalDb) {
+    const invs = db.rows('investments').filter(i => ['LIC', 'INSURANCE', 'BOND', 'FD', 'RD'].includes(i.kind))
+    const rows = invs.map(i => { const r = investmentReturns(db, i); return { name: String(i.name).replace(/\d{4,}/g, '••'), kind: i.kind, status: i.status, paidIn: rupees(r?.paid ?? 0), expectedBack: rupees(r?.received ?? 0), xirrPercent: r?.xirr != null ? Math.round(r.xirr * 10000) / 100 : null } })
+    const paid = rows.reduce((s, r) => s + r.paidIn, 0)
+    return { note: 'Only LIC, insurance, bonds and deposits are tracked (amounts paid, no market value).', totalPaidIn: Math.round(paid * 100) / 100, holdings: rows }
+  },
+} as const
+export type ToolName = keyof typeof TOOLS
+export const TOOL_SPEC = `Tools (read-only, they return JSON from the user's own records):
+- getSpendingByCategory {"startDate":"yyyy-MM-dd","endDate":"yyyy-MM-dd"}: spending per category in that period
+- getAccountBalances {}: current balance of each account (cards show amount owed)
+- searchTransactions {"query":"text","limit":10}: recent matching transactions (max 20)
+- getUpcomingBills {"daysAhead":30}: bills, EMIs, premiums and loan dates due soon
+- getPortfolioSummary {}: LIC/insurance/bonds/FD/RD paid in, expected maturity value, XIRR`
+export function runTool(db: LocalDb, name: string, args: any): unknown {
+  const f = (TOOLS as any)[name]; if (!f) return { error: `Unknown tool ${name}` }
+  try { return f(db, args ?? {}) } catch (e: any) { return { error: String(e?.message ?? e) } }
+}
+
+// ====================================================================== agent 1: Insights Q&A (tool-calling loop)
+const SYSTEM_QA = `You are Kosh, a careful personal-finance assistant for one user in India. Amounts are Indian rupees (₹); the financial year runs April–March. Today is {TODAY}.
+You never guess numbers. To get facts, reply with ONLY a JSON object {"tool": "<name>", "args": {...}}. When you have what you need, reply with ONLY {"answer": "<short answer in plain English, using ₹ and Indian digit grouping>"}.
+${TOOL_SPEC}`
+/** Pulls the first JSON object out of a model reply (models sometimes add text around it). */
+export function firstJson(text: string): any | null {
+  const s = text.replace(/```(json)?/g, ''); const i = s.indexOf('{'); if (i < 0) return null
+  let depth = 0, inStr = false, esc = false
+  for (let j = i; j < s.length; j++) {
+    const c = s[j]
+    if (inStr) { if (esc) esc = false; else if (c === '\\') esc = true; else if (c === '"') inStr = false; continue }
+    if (c === '"') inStr = true; else if (c === '{') depth++; else if (c === '}' && --depth === 0) { try { return JSON.parse(s.slice(i, j + 1)) } catch { return null } }
+  }
+  return null
+}
+export type QaResult = { answer: string; tools: string[]; local: boolean }
+export async function ask(db: LocalDb, question: string, provider: LocalLlmProvider | null = readyLlm()): Promise<QaResult> {
+  if (!provider) return ruleAnswer(db, question)
+  const msgs: { role: 'user' | 'assistant'; content: string }[] = [{ role: 'user', content: question }]
+  const used: string[] = []
+  for (let step = 0; step < 5; step++) {
+    const reply = await provider.generate(SYSTEM_QA.replace('{TODAY}', istDate(Date.now())), msgs, { json: true, maxTokens: 400 })
+    const j = firstJson(reply)
+    if (j?.answer) return { answer: String(j.answer), tools: used, local: false }
+    if (j?.tool && typeof j.tool === 'string') {
+      const out = runTool(db, j.tool, j.args); used.push(j.tool)
+      msgs.push({ role: 'assistant', content: JSON.stringify({ tool: j.tool, args: j.args ?? {} }) }, { role: 'user', content: `Result of ${j.tool}: ${JSON.stringify(out).slice(0, 3500)}\nNow answer, or call another tool.` })
+      continue
+    }
+    if (reply.trim() && !reply.trim().startsWith('{')) return { answer: reply.trim(), tools: used, local: false }
+    break
+  }
+  const r = ruleAnswer(db, question); return { ...r, tools: [...used, ...r.tools] }
+}
+
+/** Deterministic answers (no model): recognises the common questions and answers from the same tools. */
+export function ruleAnswer(db: LocalDb, q: string): QaResult {
+  const s = q.toLowerCase(); const ym = thisMonth(); const prev = addMonths(ym, -1)
+  const span = (m: string) => { const [a, b] = monthRange(m); return { startDate: istDate(a), endDate: istDate(b) } }
+  const dueM = s.match(/(?:next|in|within)\s+(\d{1,3})\s*days?/)
+  if (/\b(bill|due|emi|premium|pay(?:ment)?s? (?:coming|due))\b/.test(s)) {
+    const r = TOOLS.getUpcomingBills(db, { daysAhead: dueM ? Number(dueM[1]) : 30 })
+    return { answer: r.bills.length ? `Due between ${r.from} and ${r.to} (${fmt(r.total * 100, { paise: false })} in all):\n` + r.bills.map(b => `• ${b.date}: ${b.name} — ${fmt(b.amount * 100, { paise: false })}`).join('\n') : `Nothing due between ${r.from} and ${r.to}.`, tools: ['getUpcomingBills'], local: true }
+  }
+  if (/\b(balances?|how much (money )?(do i have|is in)|bank|cash in hand)\b/.test(s)) {
+    const r = TOOLS.getAccountBalances(db)
+    return { answer: r.accounts.map(a => `• ${a.name}: ${fmt(a.balance * 100)}${a.note ? ' owed' : ''}`).join('\n') || 'No accounts yet.', tools: ['getAccountBalances'], local: true }
+  }
+  if (/\b(lic|policy|policies|bond|fd|rd|deposit|portfolio|investment|xirr|return)\b/.test(s)) {
+    const r = TOOLS.getPortfolioSummary(db)
+    return { answer: r.holdings.length ? `Paid in so far: ${fmt(r.totalPaidIn * 100, { paise: false })}.\n` + r.holdings.map(h => `• ${h.name} (${h.kind}): paid ${fmt(h.paidIn * 100, { paise: false })}${h.xirrPercent != null ? `, XIRR ${h.xirrPercent}%` : ''}`).join('\n') : 'No policies or deposits recorded.', tools: ['getPortfolioSummary'], local: true }
+  }
+  const cats = [...categories(db).values()].filter(c => c.kind === 'EXPENSE' && !c.parentId)
+  const ALIAS: Record<string, string> = { dining: 'food', 'eating out': 'food', restaurant: 'food', swiggy: 'food', zomato: 'food', grocery: 'groceries', petrol: 'fuel', rent: 'housing', medicine: 'health', doctor: 'health', movie: 'entertainment' }
+  const catHit = cats.find(c => s.includes(c.name.toLowerCase().split(/[ &]/)[0])) ?? cats.find(c => Object.entries(ALIAS).some(([k, v]) => s.includes(k) && c.id === v))
+  if (/\b(compare|vs|versus|last month|previous month|change)\b/.test(s) && catHit) {
+    const a = TOOLS.getSpendingByCategory(db, span(ym)).byCategory.find(x => x.category === catHit.name)?.amount ?? 0
+    const b = TOOLS.getSpendingByCategory(db, span(prev)).byCategory.find(x => x.category === catHit.name)?.amount ?? 0
+    const d = a - b
+    return { answer: `${catHit.name}: ${fmt(a * 100, { paise: false })} in ${monthLabel(ym)} so far vs ${fmt(b * 100, { paise: false })} in ${monthLabel(prev)} — ${d === 0 ? 'the same' : `${fmt(Math.abs(d) * 100, { paise: false })} ${d > 0 ? 'more' : 'less'}`}.`, tools: ['getSpendingByCategory'], local: true }
+  }
+  if (catHit || /\b(spend|spent|spending|expense)\b/.test(s)) {
+    const range = /last month|previous month/.test(s) ? span(prev) : /this (financial )?year|\bfy\b/.test(s) ? { startDate: `${Number(ym.slice(0, 4)) - (Number(ym.slice(5)) < 4 ? 1 : 0)}-04-01`, endDate: istDate(Date.now()) } : span(ym)
+    const r = TOOLS.getSpendingByCategory(db, range)
+    if (catHit) { const v = r.byCategory.find(x => x.category === catHit.name)?.amount ?? 0; return { answer: `${catHit.name}: ${fmt(v * 100, { paise: false })} from ${r.startDate} to ${r.endDate}.`, tools: ['getSpendingByCategory'], local: true } }
+    return { answer: `Spent ${fmt(r.totalSpent * 100, { paise: false })} from ${r.startDate} to ${r.endDate}. Biggest: ` + r.byCategory.slice(0, 5).map(x => `${x.category} ${fmt(x.amount * 100, { paise: false })}`).join(', ') + '.', tools: ['getSpendingByCategory'], local: true }
+  }
+  const sm = s.match(/(?:find|search|show|when did i pay|payments? to)\s+(?:for\s+)?["']?([a-z0-9 &.-]{3,30})/)
+  if (sm) {
+    const r = TOOLS.searchTransactions(db, { query: sm[1].trim(), limit: 10 })
+    return { answer: r.results.length ? r.results.map(x => `• ${x.date} ${x.payee || x.category}: ${fmt(x.amount * 100)}`).join('\n') : `No transactions matching "${sm[1].trim()}".`, tools: ['searchTransactions'], local: true }
+  }
+  return { answer: 'Without a downloaded model I can answer questions like: "Compare my food spend this month vs last month", "What bills are due in the next 15 days?", "What are my balances?", "How much did I spend last month?", "Find Swiggy", "My LIC returns". Download a model under Settings → On-device AI for free-form questions.', tools: [], local: true }
+}
+
+// ====================================================================== agent 2: smart categoriser (low-confidence messages / statement lines)
+const SYSTEM_CAT = `You read one Indian bank/payment message or statement line and return ONLY JSON: {"merchant": string, "category": string, "confidence": number}.
+"category" must be one of the category ids given. "confidence" is 0-100. If it is not money actually moving, use category "none" and confidence 0.`
+export type CatGuess = { merchant: string | null; categoryId: string; confidence: number }
+/** Validated: unknown categories are refused and confidence is capped at 79, so the result always waits in Review. */
+export function validateCat(db: LocalDb, j: any): CatGuess | null {
+  if (!j || typeof j !== 'object') return null
+  const ids = new Set(db.rows('categories').map(c => c.id))
+  if (!ids.has(j.category)) return null
+  const conf = Math.max(0, Math.min(79, Math.round(Number(j.confidence) || 0)))
+  if (conf < 20) return null
+  return { merchant: j.merchant ? String(j.merchant).slice(0, 40) : null, categoryId: j.category, confidence: conf }
+}
+export async function categorise(db: LocalDb, text: string, provider: LocalLlmProvider | null = readyLlm()): Promise<CatGuess | null> {
+  if (!provider) return null
+  const cats = db.rows('categories').filter(c => !c.hidden && c.kind !== 'TRANSFER').map(c => c.id).join(', ')
+  const out = await provider.generate(SYSTEM_CAT, [{ role: 'user', content: `Category ids: ${cats}\nMessage: ${mask(text)}` }], { json: true, maxTokens: 120 })
+  return validateCat(db, firstJson(out))
+}
+
+// ====================================================================== agent 3: subscription & anomaly auditor
+export type Finding = { kind: 'price_hike' | 'duplicate' | 'spike'; title: string; detail: string; amountPaise: number }
+/** Deterministic scan; the model (if any) only rewrites the findings as a short note. */
+export function audit(db: LocalDb, now = Date.now()): Finding[] {
+  const out: Finding[] = []; const list = txns(db).filter(t => counted(t) && t.type === 'EXPENSE')
+  // 1. Same merchant charged the same amount twice within 2 days.
+  const sorted = [...list].sort((a, b) => a.dateMillis - b.dateMillis)
+  for (let i = 0; i < sorted.length; i++) for (let j = i + 1; j < sorted.length && sorted[j].dateMillis - sorted[i].dateMillis <= 2 * 86_400_000; j++) {
+    const a = sorted[i], b = sorted[j]
+    if (a.merchantName && a.merchantName === b.merchantName && a.amountPaise === b.amountPaise && !(a.reference && a.reference === b.reference) && now - b.dateMillis < 120 * 86_400_000)
+      out.push({ kind: 'duplicate', title: `Possible double charge: ${a.merchantName}`, detail: `${fmt(a.amountPaise)} on ${istDate(a.dateMillis)} and again on ${istDate(b.dateMillis)}`, amountPaise: a.amountPaise })
+  }
+  // 2. Recurring charges (same payee in 3+ of the last 6 months) whose latest amount went up by more than 5%.
+  const byMerchant = new Map<string, Txn[]>()
+  list.filter(t => t.merchantName && now - t.dateMillis < 200 * 86_400_000).forEach(t => { const k = t.merchantName!; if (!byMerchant.has(k)) byMerchant.set(k, []); byMerchant.get(k)!.push(t) })
+  for (const [m, ts] of byMerchant) {
+    const months = new Map<string, number>(); ts.forEach(t => months.set(istMonth(t.dateMillis), Math.max(months.get(istMonth(t.dateMillis)) ?? 0, t.amountPaise)))
+    if (months.size < 3) continue
+    const seq = [...months.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(x => x[1])
+    const last = seq.at(-1)!, before = seq.slice(0, -1); const typical = before.sort((a, b) => a - b)[Math.floor(before.length / 2)]
+    const spread = Math.max(...before) - Math.min(...before)
+    if (spread <= typical * 0.05 && last > typical * 1.05) out.push({ kind: 'price_hike', title: `${m} costs more`, detail: `${fmt(typical, { paise: false })} → ${fmt(last, { paise: false })} a month (+${Math.round((last / typical - 1) * 100)}%)`, amountPaise: last - typical })
+  }
+  // 3. A category this month above 1.5× its 3-month average (and at least ₹1,000 more).
+  const ym = istMonth(now); const cats = categories(db)
+  const top = (m: string) => new Map(byTopCategory(db, m))
+  const cur = top(ym); const past = [1, 2, 3].map(k => top(addMonths(ym, -k)))
+  for (const [c, v] of cur) {
+    const avg = past.reduce((s, p) => s + (p.get(c) ?? 0), 0) / 3
+    if (avg > 0 && v > avg * 1.5 && v - avg >= 100_000) out.push({ kind: 'spike', title: `${cats.get(c)?.name ?? c} is up`, detail: `${fmt(v, { paise: false })} so far in ${monthLabel(ym)} vs about ${fmt(avg, { paise: false })} a month before`, amountPaise: v - avg })
+  }
+  return out.sort((a, b) => b.amountPaise - a.amountPaise)
+}
+export async function auditNote(findings: Finding[], provider: LocalLlmProvider | null = readyLlm()): Promise<string | null> {
+  if (!provider || !findings.length) return null
+  return (await provider.generate('You are Kosh. Summarise these findings about the user\'s spending in at most 4 short bullet points with one practical next step each. Use only the facts given.', [{ role: 'user', content: JSON.stringify(findings.map(f => ({ title: f.title, detail: f.detail }))) }], { maxTokens: 300 })).trim()
+}
+
+// ====================================================================== monthly summary and unread messages
+export async function summary(db: LocalDb, ym: string, provider: LocalLlmProvider | null = readyLlm()): Promise<{ text: string; source: 'AI' | 'LOCAL' }> {
+  const t = monthTotals(db, ym); const cats = categories(db); const prev = monthTotals(db, addMonths(ym, -1))
+  const facts = `Income ${fmt(t.income)}, spending ${fmt(t.expense)} (previous month ${fmt(prev.expense)}), invested ${fmt(t.invested)}. Biggest: ` + byTopCategory(db, ym).slice(0, 5).map(([c, v]) => `${cats.get(c)?.name ?? c} ${fmt(v)}`).join(', ') + '.'
+  if (!provider) return { text: facts, source: 'LOCAL' }
+  const text = await provider.generate('You are Kosh. Write the user\'s money summary for the month in at most 6 short bullet points using only these facts, then one practical suggestion.', [{ role: 'user', content: `${monthLabel(ym)}: ${facts}` }], { maxTokens: 350 })
+  return { text: text.trim() || facts, source: 'AI' }
+}
+
+/** Removes identifiers before text goes to the local model (it stays on this device, but the habit is kept). */
 export function mask(text: string): string {
   let s = text
   s = s.replace(/\b[\w.+-]+@[\w.-]+\.[a-z]{2,}\b/gi, '[email]')
@@ -13,100 +305,31 @@ export function mask(text: string): string {
   return s.slice(0, 1200)
 }
 
-export const MODELS = ['gemini-flash-latest', 'gemini-flash-lite-latest', 'gemini-2.5-flash']
-export const aiSettings = {
-  get key() { return localStorage.getItem('kosh.geminiKey') || '' },
-  set key(v: string) { v ? localStorage.setItem('kosh.geminiKey', v.trim()) : localStorage.removeItem('kosh.geminiKey') },
-  get model() { return localStorage.getItem('kosh.geminiModel') || MODELS[0] },
-  set model(v: string) { localStorage.setItem('kosh.geminiModel', v.trim() || MODELS[0]) },
-}
-const SYSTEM = 'You are Kosh, a careful personal-finance assistant for one user in India. Amounts are Indian rupees (₹). Financial year runs April to March. ' +
-  'Personal identifiers have been removed on purpose; never ask for them. Never ask for or mention passwords, PINs or OTPs. Be brief and concrete.'
-
-const FALLBACKS = ['gemini-flash-latest', 'gemini-2.5-flash', 'gemini-flash-lite-latest', 'gemini-2.5-flash-lite']
-const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
-
-/** Calls Gemini; when Google is busy (503/500) it retries once, then tries the next free model. */
-export async function gemini(prompt: string, json = false, maxTokens = 1500): Promise<string> {
-  const key = aiSettings.key; if (!key) throw new Error('Add a Gemini API key in Settings → AI.')
-  const models = [aiSettings.model, ...FALLBACKS.filter(m => m !== aiSettings.model)]
-  let last = ''
-  for (const model of models) {
-    for (let attempt = 0; attempt < 2; attempt++) {
-      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
-        body: JSON.stringify({ systemInstruction: { parts: [{ text: SYSTEM }] }, contents: [{ role: 'user', parts: [{ text: prompt }] }],
-          generationConfig: { temperature: 0.2, maxOutputTokens: maxTokens, ...(json ? { responseMimeType: 'application/json' } : {}) } }),
-      })
-      if (r.ok) { const j = await r.json(); return (j.candidates?.[0]?.content?.parts ?? []).map((p: any) => p.text ?? '').join('') }
-      if (r.status === 400 || r.status === 403) throw new Error('Gemini key not accepted — check it in Settings → AI.')
-      if (r.status === 503 || r.status === 500) { last = 'Google\'s Gemini servers are busy right now'; if (attempt === 0) { await sleep(2000); continue } break }
-      if (r.status === 429) { last = 'Free-tier limit reached for now'; break }
-      if (r.status === 404) { last = `Model ${model} not found`; break }
-      throw new Error(`Gemini error ${r.status}`)
-    }
-  }
-  throw new Error(`${last}. Try again in a few minutes.`)
-}
-
-/** Aggregates only: monthly totals, categories, top merchants. No account numbers, no message text. */
-export function context(db: LocalDb): string {
-  const cats = categories(db); const lines = [`Today: ${new Date().toISOString().slice(0, 10)}`]
-  const arch = db.rows('archive_index').sort((a, b) => a.uid < b.uid ? -1 : 1).slice(-24)
-  if (arch.length) { lines.push('Archived months (₹): month, income, expense, invested'); arch.forEach(a => lines.push(`${a.uid}, ${a.income / 100}, ${a.expense / 100}, ${a.invested / 100}`)) }
-  lines.push('Recent months (₹): month | income | expense | invested | top categories')
-  for (let k = 11; k >= 0; k--) {
-    const ym = addMonths(thisMonth(), -k); const t = monthTotals(db, ym); if (!t.count) continue
-    lines.push(`${ym} | ${t.income / 100} | ${t.expense / 100} | ${t.invested / 100} | ` + byTopCategory(db, ym).slice(0, 6).map(([c, v]) => `${cats.get(c)?.name ?? c} ${v / 100}`).join(', '))
-    if (k <= 2) {
-      const m = new Map<string, number>()
-      txns(db).filter(x => inMonth(x, ym) && counted(x) && x.type === 'EXPENSE').forEach(x => m.set(x.merchantName ?? 'Unknown', (m.get(x.merchantName ?? 'Unknown') ?? 0) + x.amountPaise))
-      lines.push(`  top merchants ${ym}: ` + [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([n, v]) => `${n} ${v / 100}`).join(', '))
-    }
-  }
-  const b = db.rows('budgets'); if (b.length) lines.push('Budgets (₹/month): ' + b.map(x => `${categoryPath(x.categoryId, cats)} ${x.monthlyLimitPaise / 100}${x.startMonth > thisMonth() ? ` (starts ${x.startMonth})` : ''}`).join(', '))
-  const inv = db.rows('investments'); if (inv.length) lines.push('Policies/investments: ' + inv.map(i => `${i.kind} ${String(i.name).replace(/\d{4,}/g, '••')}`).join('; '))
-  return lines.join('\n')
-}
-
-export const ask = (db: LocalDb, q: string) => gemini(`My finances (aggregated):\n${context(db)}\n\nQuestion: ${mask(q)}\nAnswer from the data only; say what is missing if it cannot be answered. Use ₹ and Indian number formatting.`, false, 1024)
-
-export async function summary(db: LocalDb, ym: string): Promise<string> {
-  const t = monthTotals(db, ym); const cats = categories(db)
-  const facts = `Income ${fmt(t.income)}, spending ${fmt(t.expense)}, invested ${fmt(t.invested)}. Top: ` + byTopCategory(db, ym).slice(0, 5).map(([c, v]) => `${cats.get(c)?.name ?? c} ${fmt(v)}`).join(', ')
-  if (!aiSettings.key) return facts
-  return gemini(`Write my money summary for ${ym} in at most 8 short bullet points: income vs spending, biggest categories and changes from the previous month, budgets exceeded, one practical suggestion.\n\nFacts: ${facts}\n\nContext:\n${context(db)}`, false, 900)
-}
-
 export function unknownMessages(db: LocalDb) {
   return db.rows('raw_messages').filter(m => m.outcome === 'IGNORED' && !['OTP', 'PROMOTIONAL', 'COLLECT_REQUEST', 'FAILED'].includes(m.ignoreReason) && m.body && !m.transactionId && /(rs\.?|inr|₹)\s*[\d,]+/i.test(m.body))
     .sort((a, b) => b.receivedAt - a.receivedAt).slice(0, 20)
 }
 
 export type Suggestion = { rawUid: string; type: string; direction: string; amountPaise: number; merchant: string | null; categoryId: string | null; dateMillis: number; confidence: number }
-export function validate(db: LocalDb, msgs: any[], out: any[]): Suggestion[] {
-  const catIds = new Set(db.rows('categories').map(c => c.id))
-  const res: Suggestion[] = []
-  for (const o of out) {
-    const m = msgs[o?.i]; if (!m || o.isTransaction !== true) continue
-    const paise = Math.round(Number(o.amount) * 100)
-    const nums = (String(m.body).match(/\d[\d,]*(\.\d{1,2})?/g) ?? []).map(n => Math.round(Number(n.replace(/,/g, '')) * 100))
-    if (!(paise > 0) || !nums.includes(paise)) continue
-    const type = String(o.type).toUpperCase(); if (!['EXPENSE', 'INCOME', 'TRANSFER', 'REFUND', 'INVESTMENT'].includes(type)) continue
-    const dir = ['DEBIT', 'CREDIT'].includes(String(o.direction).toUpperCase()) ? String(o.direction).toUpperCase() : type === 'INCOME' || type === 'REFUND' ? 'CREDIT' : 'DEBIT'
-    const d = /^\d{4}-\d{2}-\d{2}$/.test(o.date ?? '') && o.date <= new Date().toISOString().slice(0, 10) ? Date.parse(o.date + 'T06:30:00Z') : m.receivedAt
-    res.push({ rawUid: m.uid, type, direction: dir, amountPaise: paise, merchant: o.merchant ? String(o.merchant).slice(0, 40) : null, categoryId: catIds.has(o.category) ? o.category : null, dateMillis: d, confidence: Math.min(79, Math.max(0, Number(o.confidence) || 60)) })
+/** Reads skipped messages with the categoriser; amount and direction come from the message text, never from the model. */
+export async function readUnknown(db: LocalDb, provider: LocalLlmProvider | null = readyLlm()): Promise<Suggestion[]> {
+  if (!provider) throw new Error('Download the on-device model first (Settings → On-device AI).')
+  const out: Suggestion[] = []; const cats = categories(db)
+  for (const m of unknownMessages(db)) {
+    const amt = String(m.body).match(/(?:rs\.?|inr|₹)\s*([\d,]+(?:\.\d{1,2})?)/i); if (!amt) continue
+    const paise = Math.round(Number(amt[1].replace(/,/g, '')) * 100); if (!(paise > 0)) continue
+    const g = await categorise(db, m.body, provider); if (!g) continue
+    const kind = cats.get(g.categoryId)?.kind ?? 'EXPENSE'
+    const credit = /\b(credited|received|deposited|refund)\b/i.test(m.body) && !/\bdebited\b/i.test(m.body)
+    const type = kind === 'INCOME' ? (/refund/i.test(m.body) ? 'REFUND' : 'INCOME') : kind === 'INVESTMENT' ? 'INVESTMENT' : credit ? 'INCOME' : 'EXPENSE'
+    out.push({ rawUid: m.uid, type, direction: type === 'INCOME' || type === 'REFUND' ? 'CREDIT' : 'DEBIT', amountPaise: paise, merchant: g.merchant, categoryId: g.categoryId, dateMillis: m.receivedAt, confidence: g.confidence })
   }
-  return res
+  return out
 }
 
-export async function readUnknown(db: LocalDb): Promise<Suggestion[]> {
-  const msgs = unknownMessages(db); if (!msgs.length) return []
-  const cats = db.rows('categories').filter(c => !c.hidden)
-  const prompt = 'Below are bank/payment messages my rules could not read. For each, decide if it records money actually moving (not an offer, reminder, OTP, failed or requested payment).\n' +
-    'Return a JSON array: {"i": index, "isTransaction": bool, "type": "EXPENSE|INCOME|TRANSFER|REFUND|INVESTMENT", "direction": "DEBIT|CREDIT", "amount": rupees, "merchant": string|null, "category": id|null, "date": "yyyy-MM-dd"|null, "confidence": 0-100}.\n' +
-    'Category ids: ' + cats.map(c => `${c.id} (${c.name})`).join(', ') + '\n' + msgs.map((m, i) => `[${i}] from ${String(m.sender).slice(0, 12)}: ${mask(m.body)}`).join('\n')
-  const text = (await gemini(prompt, true, 2048)).trim().replace(/^```json|```$/g, '')
-  let arr: any[] = []; try { arr = JSON.parse(text) } catch { return [] }
-  return validate(db, msgs, Array.isArray(arr) ? arr : [])
+// Kept for the phone-side parity tests: aggregates only, no account numbers.
+export function context(db: LocalDb): string {
+  const cats = categories(db); const lines: string[] = []
+  for (let k = 5; k >= 0; k--) { const ym = addMonths(thisMonth(), -k); const t = monthTotals(db, ym); if (t.count) lines.push(`${ym} | ${t.income / 100} | ${t.expense / 100} | ` + byTopCategory(db, ym).slice(0, 5).map(([c, v]) => `${cats.get(c)?.name ?? c} ${v / 100}`).join(', ')) }
+  return lines.join('\n')
 }

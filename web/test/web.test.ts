@@ -4,7 +4,7 @@ import { MemoryStore } from '../src/remote'
 import { deriveKey, encrypt, decrypt, b64, encryptJson, CHECK_TEXT } from '../src/crypto'
 import { parseCsv, parseByBalance, clean } from '../src/statement'
 import { importRows } from '../src/importer'
-import { mask, validate } from '../src/ai'
+import { mask, ask, ruleAnswer, firstJson, validateCat, audit, runTool, type LocalLlmProvider } from '../src/ai'
 import { createLoan, loanMove, loanList, closeLoan, reopenLoan } from '../src/loans'
 import { TABLES } from '../src/schema'
 import { accounts, debitCards, resolveSpendAccount, monthTotals, txns, TYPES } from '../src/logic'
@@ -141,12 +141,9 @@ describe('money & plans', () => {
 })
 
 describe('AI safety', () => {
-  it('masks identifiers and rejects invented amounts', () => {
+  it('masks identifiers before text reaches the model', () => {
     const m = mask('Rs 500 from A/c 123456789012 to ravi@okhdfcbank ph 9876543210 OTP 4321')
     expect(m).not.toMatch(/123456789012|ravi@|9876543210|4321/)
-    const msgs = [{ uid: 'r1', body: 'charged INR 1,180.00 on 03-11-25', receivedAt: 1 }]
-    const ok = validate({ rows: () => [] } as any, msgs, [{ i: 0, isTransaction: true, type: 'EXPENSE', amount: 1180 }, { i: 0, isTransaction: true, type: 'EXPENSE', amount: 9999 }])
-    expect(ok).toHaveLength(1); expect(ok[0].confidence).toBeLessThan(80)
   })
 })
 
@@ -202,5 +199,200 @@ describe('loans and debit cards (phone-safe)', () => {
     expect(txns(w).every(t => TYPES.includes(t.type))).toBe(true)
     expect(w.rows('accounts').every(a => ['BANK', 'CARD', 'WALLET', 'CASH'].includes(a.kind))).toBe(true)
     expect(txns(w).filter(t => t.accountId === uid || t.toAccountId === uid).every(t => t.categoryId === 'transfers.people' && t.type === 'TRANSFER')).toBe(true)
+  })
+})
+
+// ====================================================================== Kosh 2.0
+import { xirr, cagr, runway, groupBalances, settlePlan, equalShares, budgetTree, linkToLoan, unlinkLoan, suggestLoan, setLoanDue, loanDueRule, taxSectionOf, monthCalendar, investmentReturns } from '../src/v2'
+import { guessMapping, applyMapping } from '../src/statement'
+import { keyToPhrase, phraseToKey, deriveRawKey, unb64 } from '../src/crypto'
+import { extractReceipt } from '../src/importer'
+import { privacy, setPrivacy, istDate, fromIstDate } from '../src/logic'
+import { V5_TABLES, TABLE_ORDER, REFS } from '../src/schema'
+
+describe('2.0 schema (new tables only)', () => {
+  it('adds the four v5 tables without touching existing columns', () => {
+    for (const t of V5_TABLES) expect(TABLE_ORDER).toContain(t)
+    expect(TABLES.accounts.cols.map(c => c.name)).toEqual(['name', 'kind', 'bank', 'last4', 'openingBalancePaise', 'archived'])
+    expect(REFS.shared_entries).toEqual({ groupId: 'shared_groups', transactionId: 'transactions' })
+  })
+  it('re-sends v5 records weekly while the phone is still on 1.1, then stops', async () => {
+    const store = new MemoryStore(); await space(store, 'pw pw pw pw'); const w = await LocalDb.open(new MemoryPersist()); await w.connect(store, 'pw pw pw pw')
+    const g = w.put('shared_groups', { name: 'Goa', members: 'You|Ravi', archived: 0, createdAt: 1 }); await w.sync(store)
+    expect(w.outbox.size).toBe(0); expect(w.state.remoteSchema).toBe(4)
+    w.state.v5RefreshAt = Date.now() - 8 * 86_400_000; w.keepV5Alive(); expect(w.outbox.has('shared_groups|' + g)).toBe(true)
+    w.state.remoteSchema = 5; w.outbox.clear(); w.state.v5RefreshAt = 0; w.keepV5Alive(); expect(w.outbox.size).toBe(0)
+  })
+})
+
+describe('recovery phrase', () => {
+  it('is 24 BIP-39 words that give back the same key and unlock the space', async () => {
+    const store = new MemoryStore(); await space(store, 'my pass phrase')
+    const w = await LocalDb.open(new MemoryPersist())
+    const phrase = await w.recoveryPhrase(store, 'my pass phrase')
+    expect(phrase.split(' ')).toHaveLength(24)
+    const meta = JSON.parse(new TextDecoder().decode(await store.download((await store.list('kosh-meta'))[0].id)))
+    expect(Array.from(phraseToKey(phrase))).toEqual(Array.from(await deriveRawKey('my pass phrase', unb64(meta.salt))))
+    expect(keyToPhrase(phraseToKey(phrase))).toBe(phrase)
+    const fresh = await LocalDb.open(new MemoryPersist()); await fresh.connectWithPhrase(store, phrase)
+    expect(fresh.rows('transactions')).toHaveLength(1)
+    const words = phrase.split(' '); words[3] = words[3] === 'abandon' ? 'ability' : 'abandon'
+    expect(() => phraseToKey(words.join(' '))).toThrow()
+    await expect(w.recoveryPhrase(store, 'wrong')).rejects.toThrow()
+  })
+})
+
+describe('returns, runway, tax', () => {
+  it('XIRR and CAGR match known values', () => {
+    const d = (s: string) => Date.parse(s + 'T00:00:00Z')
+    // 1,00,000 in, 1,10,000 back exactly one year later = 10%
+    expect(xirr([{ dateMillis: d('2025-01-01'), amountPaise: -10_000_000 }, { dateMillis: d('2026-01-01'), amountPaise: 11_000_000 }])!).toBeCloseTo(0.1, 4)
+    // Excel XIRR reference example: -10000, 2750, 4250, 3250, 2750 → 37.34%
+    const r = xirr([['2008-01-01', -1000000], ['2008-03-01', 275000], ['2008-10-30', 425000], ['2009-02-15', 325000], ['2009-04-01', 275000]].map(([t, v]) => ({ dateMillis: d(t as string), amountPaise: v as number })))!
+    expect(r).toBeCloseTo(0.3734, 3)
+    expect(cagr(10000, 20000, d('2020-01-01'), d('2025-01-01'))!).toBeCloseTo(0.1487, 3)
+    expect(xirr([{ dateMillis: 1, amountPaise: -5 }])).toBeNull()
+  })
+  it('returns for a policy held to maturity', async () => {
+    const w = await LocalDb.open(new MemoryPersist())
+    const inv = w.put('investments', { kind: 'LIC', name: 'Jeevan', startDate: '2024-01-01', maturityDate: '2034-01-01', maturityAmountPaise: 15_000_000, status: 'ACTIVE', frequency: 'YEARLY', installmentPaise: 1_000_000 })
+    for (let y = 2024; y <= 2026; y++) w.put('investment_entries', { investmentId: inv, kind: 'CONTRIBUTION', amountPaise: 1_000_000, dateMillis: fromIstDate(`${y}-01-01`) })
+    const r = investmentReturns(w, w.get('investments', inv)!)!
+    expect(r.paid).toBe(3_000_000); expect(r.received).toBe(15_000_000); expect(r.xirr!).toBeGreaterThan(0.1)
+  })
+  it('runway uses balances, recurring rules and day-to-day spending', async () => {
+    const w = await LocalDb.open(new MemoryPersist())
+    w.put('accounts', { name: 'Bank', kind: 'BANK', openingBalancePaise: 10_000_000, archived: 0 }, 'b')
+    w.put('recurring_rules', { name: 'Rent', type: 'EXPENSE', amountPaise: 2_000_000, frequency: 'MONTHLY', startDate: istDate(Date.now() + 5 * 86_400_000), nextDueDate: '', active: 1 })
+    w.put('transactions', { type: 'EXPENSE', direction: 'DEBIT', status: 'POSTED', amountPaise: 900_000, dateMillis: Date.now() - 86_400_000, accountId: 'b', categoryId: 'food' })
+    const r = runway(w)
+    expect(r.start).toBe(9_100_000); expect(r.dailySpend).toBe(10_000)
+    expect(r.points[0]).toEqual({ days: 30, balance: 9_100_000 - 30 * 10_000 - 2_000_000 })
+    expect(r.zeroInDays).not.toBeNull()
+  })
+  it('tax sections: own choice overrides the built-in suggestion and inherits from the parent', async () => {
+    const w = await LocalDb.open(new MemoryPersist())
+    w.put('categories', { id: 'insurance', name: 'Insurance', parentId: null, kind: 'EXPENSE' }); w.put('categories', { id: 'insurance.health', name: 'Health', parentId: 'insurance', kind: 'EXPENSE' })
+    w.put('categories', { id: 'education', name: 'Education', parentId: null, kind: 'EXPENSE' }); w.put('categories', { id: 'education.books', name: 'Books', parentId: 'education', kind: 'EXPENSE' })
+    expect(taxSectionOf(w, 'insurance.health')).toBe('80D'); expect(taxSectionOf(w, 'education.books')).toBe('80C')
+    w.put('category_tax', { categoryId: 'education.books', section: '' }); expect(taxSectionOf(w, 'education.books')).toBeNull()
+    w.put('category_tax', { categoryId: 'insurance.health', section: '80C' }); expect(taxSectionOf(w, 'insurance.health')).toBe('80C')
+  })
+})
+
+describe('shared bills', () => {
+  it('splits, nets to zero and settles with the fewest payments', () => {
+    expect(equalShares(['You', 'A', 'B'], 1000)).toEqual({ You: 334, A: 333, B: 333 })
+    const entries = [
+      { paidBy: 'You', amountPaise: 3000, shares: JSON.stringify({ You: 1000, A: 1000, B: 1000 }) },
+      { paidBy: 'A', amountPaise: 600, shares: JSON.stringify({ You: 200, A: 200, B: 200 }) },
+      { paidBy: 'B', amountPaise: 300, isSettlement: 1, settleTo: 'You', shares: '{}' },
+    ] as any
+    const net = groupBalances(entries, ['You', 'A', 'B'])
+    expect([...net.values()].reduce((a, b) => a + b, 0)).toBe(0)
+    expect(net.get('You')).toBe(1500); expect(net.get('A')).toBe(-600); expect(net.get('B')).toBe(-900)
+    expect(settlePlan(net)).toEqual([{ from: 'B', to: 'You', amountPaise: 900 }, { from: 'A', to: 'You', amountPaise: 600 }])
+  })
+})
+
+describe('budgets for subcategories', () => {
+  it('groups sub-budgets under the main one and shows the unallocated rest', async () => {
+    const w = await LocalDb.open(new MemoryPersist())
+    w.put('categories', { id: 'food', name: 'Food', parentId: null, kind: 'EXPENSE' }); w.put('categories', { id: 'food.delivery', name: 'Delivery', parentId: 'food', kind: 'EXPENSE' })
+    w.put('budgets', { categoryId: 'food', monthlyLimitPaise: 1_000_000, rollover: 0, startMonth: thisMonth() })
+    w.put('budgets', { categoryId: 'food.delivery', monthlyLimitPaise: 200_000, rollover: 0, startMonth: thisMonth() })
+    w.put('transactions', { type: 'EXPENSE', direction: 'DEBIT', status: 'POSTED', amountPaise: 235_000, dateMillis: Date.now(), categoryId: 'food.delivery' })
+    const { tops } = budgetTree(w, thisMonth())
+    expect(tops).toHaveLength(1); expect(tops[0].spent).toBe(235_000); expect(tops[0].subs[0].spent).toBe(235_000); expect(tops[0].subs[0].pct).toBe(118); expect(tops[0].rest).toBe(800_000)
+  })
+})
+
+describe('transfers and loans (December)', () => {
+  const HDFC = 'acct:hdfc:4821:bank'
+  async function open() { const store = new MemoryStore(); await space(store, 'pw pw pw pw'); const w = await LocalDb.open(new MemoryPersist()); await w.connect(store, 'pw pw pw pw'); return w }
+  it('links an SMS payment to a loan (no longer spending) and unlinks it exactly', async () => {
+    const w = await open()
+    const loan = createLoan(w, 'BORROWED', 'Ravi', { amountPaise: 1_200_000, dateMillis: Date.now(), accountId: HDFC, method: 'UPI', note: null })
+    const t = w.put('transactions', { type: 'EXPENSE', direction: 'DEBIT', status: 'POSTED', amountPaise: 400_000, dateMillis: Date.now(), accountId: HDFC, merchantName: 'RAVI KUMAR', categoryId: 'other', sources: 'SMS' })
+    expect(suggestLoan(w, w.get('transactions', t) as any)?.uid).toBe(loan)
+    const spent = monthTotals(w, thisMonth()).expense
+    linkToLoan(w, t, loan)
+    expect(monthTotals(w, thisMonth()).expense).toBe(spent - 400_000)
+    expect(loanList(w).find(l => l.uid === loan)!.pending).toBe(800_000)
+    expect(unlinkLoan(w, t)).toBe(true)
+    expect(w.get('transactions', t)).toMatchObject({ type: 'EXPENSE', accountId: HDFC, toAccountId: null, categoryId: 'other' })
+    expect(loanList(w).find(l => l.uid === loan)!.pending).toBe(1_200_000)
+  })
+  it('a loan due date is a one-time recurring rule the phone already reminds about', async () => {
+    const w = await open()
+    const loan = createLoan(w, 'BORROWED', 'Anil', { amountPaise: 50_000, dateMillis: Date.now(), accountId: HDFC, method: 'UPI', note: null })
+    setLoanDue(w, loan, 'BORROWED', 'Anil', '2027-01-15', 50_000)
+    expect(loanDueRule(w, loan)).toMatchObject({ frequency: 'ONE_TIME', startDate: '2027-01-15', name: 'Pay back Anil', accountId: loan, type: 'TRANSFER' })
+    expect(monthCalendar(w, '2027-01').map(x => x.kind)).toContain('loan')
+    setLoanDue(w, loan, 'BORROWED', 'Anil', null, 0); expect(loanDueRule(w, loan)).toBeUndefined()
+  })
+})
+
+describe('import wizard', () => {
+  it('guesses columns and lets you override them', () => {
+    const grid = [['Statement of account'], ['Tran Date', 'Remarks', 'Amount', 'Type', 'Bal'], ['03/11/2026', 'UPI-SWIGGY-xyz', '250.00', 'DR', '9750'], ['04/11/2026', 'SALARY', '50000', 'CR', '59750']]
+    const m = guessMapping(grid)!
+    expect(m).toMatchObject({ headerRow: 1, date: 0, desc: 1, amount: 2, drcr: 3 })
+    expect(applyMapping(grid, m).map(r => [r.amountPaise, r.debit])).toEqual([[25000, true], [5000000, false]])
+    const odd = [['When', 'What', 'Out', 'In'], ['05-11-2026', 'Coffee', '120', ''], ['06-11-2026', 'Refund', '', '80']]
+    expect(guessMapping(odd)).toBeNull()
+    expect(applyMapping(odd, { headerRow: 0, date: 0, desc: 1, debit: 2, credit: 3, amount: -1, drcr: -1, ref: -1, balance: -1 }).map(r => [r.amountPaise, r.debit])).toEqual([[12000, true], [8000, false]])
+  })
+  it('reads totals from receipt text', () => {
+    const r = extractReceipt('MTR RESTAURANT\nLalbagh Road\nTAX INVOICE\nDate: 05/12/2026\nMasala Dosa 1 120.00\nSub Total 240.00\nCGST 6.00\nGrand Total 252.00\nThank you')
+    expect(r).toEqual({ amountPaise: 25200, date: '2026-12-05', merchant: 'MTR RESTAURANT' })
+  })
+})
+
+describe('privacy mode', () => {
+  it('masks every amount', () => { setPrivacy(true); expect(money(12345)).toBe('₹ ••••'); expect(compact(100)).toBe('₹ ••••'); setPrivacy(false); expect(money(12345)).toBe('₹123.45') })
+})
+
+describe('on-device AI agents (model mocked)', () => {
+  async function data() {
+    const w = await LocalDb.open(new MemoryPersist())
+    w.put('categories', { id: 'food', name: 'Food & Dining', parentId: null, kind: 'EXPENSE' }); w.put('categories', { id: 'food.delivery', name: 'Delivery', parentId: 'food', kind: 'EXPENSE' })
+    w.put('accounts', { name: 'HDFC', kind: 'BANK', openingBalancePaise: 500_000, archived: 0 }, 'b')
+    w.put('transactions', { type: 'EXPENSE', direction: 'DEBIT', status: 'POSTED', amountPaise: 45_000, dateMillis: Date.now(), accountId: 'b', categoryId: 'food.delivery', merchantName: 'Swiggy' })
+    return w
+  }
+  const fake = (replies: string[]): LocalLlmProvider & { seen: string[] } => ({ state: { kind: 'Ready', model: 'test' }, seen: [] as string[], async generate(_s, msgs) { this.seen.push(msgs.at(-1)!.content); return replies.shift() ?? '{"answer":"done"}' } })
+  it('runs the tool loop: the model asks for a tool, gets real numbers, then answers', async () => {
+    const w = await data()
+    const p = fake(['{"tool":"getSpendingByCategory","args":{"startDate":"' + thisMonth() + '-01","endDate":"' + istDate(Date.now()) + '"}}', 'Sure: {"answer":"You spent ₹450 on Food & Dining."}'])
+    const r = await ask(w, 'How much on food this month?', p)
+    expect(r).toEqual({ answer: 'You spent ₹450 on Food & Dining.', tools: ['getSpendingByCategory'], local: false })
+    expect(p.seen[1]).toContain('"totalSpent":450')
+  })
+  it('falls back to rules with no model, and on nonsense output', async () => {
+    const w = await data()
+    expect((await ask(w, 'What are my balances?', null)).answer).toContain('HDFC: ₹4,550')
+    expect((await ask(w, 'Compare my dining spend this month vs last month', fake(['{"tool":"nope"}', '{']))).tools).toContain('getSpendingByCategory')
+    expect(ruleAnswer(w, 'bills due in the next 15 days').tools).toEqual(['getUpcomingBills'])
+  })
+  it('tools are read-only and capped', async () => {
+    const w = await data(); const before = JSON.stringify(w.rows('transactions'))
+    expect((runTool(w, 'searchTransactions', { query: '', limit: 500 }) as any).results.length).toBeLessThanOrEqual(20)
+    expect(runTool(w, 'deleteEverything', {})).toEqual({ error: 'Unknown tool deleteEverything' })
+    expect(JSON.stringify(w.rows('transactions'))).toBe(before)
+  })
+  it('categoriser output is strict JSON, known categories only, and always below auto-save confidence', async () => {
+    const w = await data()
+    expect(firstJson('x {"merchant":"Swiggy","category":"food.delivery","confidence":97} y')).toEqual({ merchant: 'Swiggy', category: 'food.delivery', confidence: 97 })
+    expect(validateCat(w, { merchant: 'Swiggy', category: 'food.delivery', confidence: 97 })).toEqual({ merchant: 'Swiggy', categoryId: 'food.delivery', confidence: 79 })
+    expect(validateCat(w, { merchant: 'X', category: 'made.up', confidence: 90 })).toBeNull()
+  })
+  it('auditor flags double charges, price hikes and spikes', async () => {
+    const w = await LocalDb.open(new MemoryPersist()); const now = Date.now(); const day = 86_400_000
+    const e = (amt: number, at: number, m: string, cat = 'subscriptions') => w.put('transactions', { type: 'EXPENSE', direction: 'DEBIT', status: 'POSTED', amountPaise: amt, dateMillis: at, merchantName: m, categoryId: cat })
+    e(64900, now - 95 * day, 'Netflix'); e(64900, now - 65 * day, 'Netflix'); e(64900, now - 35 * day, 'Netflix'); e(79900, now - 2 * day, 'Netflix')
+    e(120000, now - 3 * day, 'Amazon', 'shopping'); e(120000, now - 2 * day, 'Amazon', 'shopping')
+    const f = audit(w, now)
+    expect(f.map(x => x.kind).sort()).toEqual(expect.arrayContaining(['duplicate', 'price_hike']))
   })
 })

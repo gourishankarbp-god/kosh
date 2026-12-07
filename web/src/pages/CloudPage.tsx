@@ -17,6 +17,7 @@ import { toast } from '../toast'
 
 import { Card, Stat, Page, Modal, Field, Bar, BudgetImpact, Empty, MonthSwitch, CategorySelect, AccountSelect, typeLabel, statusLabel, sign, TxnTable } from './ui'
 import { TxnEditor } from './editor'
+import { useLlm } from './InsightsPage'
 // ====================================================================== Archive
 export function Archive({ arg }: { arg?: string }) {
   const db = useDb(); const { sync } = useApp(); const cats = categories(db)
@@ -54,10 +55,33 @@ function RecoveryPhrase() {
   </div>
 }
 
+/** Download, start or delete the on-device model. Nothing to pay, no key. */
+function ModelManager() {
+  const st = useLlm(); const [pick, setPick] = useState(AI.llm.modelId || AI.MODELS[0].id); const [cached, setCached] = useState<boolean | null>(null)
+  useEffect(() => { AI.llm.isCached(pick).then(setCached) }, [pick, st.kind])
+  const why = AI.llm.supported(); const m = AI.MODELS.find(x => x.id === pick)!
+  return <Card title="On-device AI (free, private)">
+    <p>Kosh's assistant runs an open model inside this browser on your graphics chip. It is downloaded once from Hugging Face and kept in this browser; your data never leaves this computer. No API key and no cost.</p>
+    {why ? <p className="note">{why}</p> : <>
+      <Field label="Model"><select value={pick} onChange={e => setPick(e.target.value)} disabled={st.kind === 'Downloading' || st.kind === 'Initializing'}>{AI.MODELS.map(x => <option key={x.id} value={x.id}>{x.label}</option>)}</select></Field>
+      <small className="muted">{m.note} Download over Wi-Fi.</small>
+      {st.kind === 'Downloading' && <><div className="progress"><i style={{ width: Math.round(st.progress * 100) + '%' }} /></div><small className="muted">{st.text}</small></>}
+      {st.kind === 'Initializing' && <p className="muted">Starting the model…</p>}
+      {st.kind === 'Ready' && <p><b>Ready:</b> {st.model}</p>}
+      {st.kind === 'Error' && <p className="err">{st.msg}</p>}
+      <div className="row">
+        {st.kind !== 'Ready' && <button className="primary" disabled={st.kind === 'Downloading' || st.kind === 'Initializing'} onClick={() => AI.llm.load(pick)}>{cached ? 'Start model' : `Download (${(m.sizeMb / 1000).toFixed(1)} GB) & start`}</button>}
+        {st.kind === 'Ready' && <button onClick={() => AI.llm.unload()}>Stop (free memory)</button>}
+        {(cached || st.kind === 'Ready') && <button className="danger" onClick={() => confirm('Delete the downloaded model from this browser?') && AI.llm.remove().then(() => setCached(false))}>Delete model</button>}
+      </div>
+      <small className="muted">The model starts only when you press Start; it does not run in the background.</small>
+    </>}
+  </Card>
+}
+
 export function Settings() {
   const db = useDb(); const { sync } = useApp()
   const [cid, setCid] = useState(sync.clientId); const [pass, setPass] = useState(''); const [err, setErr] = useState(''); const [name, setName] = useState(localStorage.getItem('kosh.name') ?? '')
-  const [key, setKey] = useState(''); const [model, setModel] = useState(AI.aiSettings.model); const [aiMsg, setAiMsg] = useState('')
   return <Page title="Settings & sync">
     <Card title="Sync with your phone (Google Drive)">
       <p>Your data lives encrypted in a hidden Kosh folder in your own Google Drive. This browser keeps a copy of the last 12 months (in IndexedDB) and syncs changes both ways.</p>
@@ -76,18 +100,11 @@ export function Settings() {
       <p className="muted">Battery and data: uploads happen 20 seconds after your last edit; new data is fetched when you return to this tab and every 10 minutes only while it is visible.</p>
     </Card>
     <Card title="Greeting"><Field label="Your name"><input value={name} onChange={e => setName(e.target.value)} onBlur={() => localStorage.setItem('kosh.name', name.trim())} /></Field></Card>
-    <Card title="AI (Gemini free tier)">
-      <p>{AI.aiSettings.key ? 'A key is saved in this browser.' : 'Paste a free key from Google AI Studio (aistudio.google.com → Get API key).'} On a shared computer, remove it when you are done.</p>
-      <div className="grid2"><Field label="Gemini API key"><input type="password" value={key} onChange={e => setKey(e.target.value)} /></Field>
-        <Field label="Model"><input list="models" value={model} onChange={e => setModel(e.target.value)} /><datalist id="models">{AI.MODELS.map(m => <option key={m} value={m} />)}</datalist></Field></div>
-      <div className="row"><button className="primary" onClick={async () => { if (key) AI.aiSettings.key = key; AI.aiSettings.model = model; setKey(''); setAiMsg('Testing…'); try { setAiMsg('Gemini replied: ' + (await AI.gemini('Reply with the single word OK.', false, 10)).trim()) } catch (e: any) { setAiMsg(e.message) } }}>Save & test</button>
-        {AI.aiSettings.key && <button onClick={() => { AI.aiSettings.key = ''; setAiMsg('Key removed.') }}>Remove key</button>}</div>
-      {aiMsg && <p className="muted">{aiMsg}</p>}
-    </Card>
+    <ModelManager />
     <Card title="Security">
       <ul className="muted"><li>Kosh never asks for or stores bank passwords, UPI PINs or OTPs.</li><li>Only the last 4 digits of account, card and policy numbers are kept.</li>
         <li>Everything in Drive is encrypted with AES-256 using a key derived from your passphrase; the passphrase never leaves your devices.</li>
-        <li>The AI assistant only receives masked text or totals, and AI findings always wait for your approval.</li><li>Every change to a transaction is kept in an audit log.</li></ul>
+        <li>The AI assistant runs on your own device (no data is sent to any AI service), and its findings always wait for your approval.</li><li>Every change to a transaction is kept in an audit log.</li></ul>
     </Card>
   </Page>
 }

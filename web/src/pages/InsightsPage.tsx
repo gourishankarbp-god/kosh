@@ -80,27 +80,44 @@ export function Reports() {
 // ====================================================================== AI assistant
 export function Assistant() {
   const db = useDb()
-  const [q, setQ] = useState(''); const [a, setA] = useState(''); const [busy, setBusy] = useState(''); const [err, setErr] = useState('')
+  const st = useLlm()
+  const [q, setQ] = useState(''); const [chat, setChat] = useState<{ me: boolean; text: string; tools?: string[]; local?: boolean }[]>([]); const [busy, setBusy] = useState(''); const [err, setErr] = useState('')
   const [ym, setYm] = useState(addMonths(thisMonth(), -1))
   const saved = db.rows('summaries').find(s => s.month === ym)
   const [sugg, setSugg] = useState<(AI.Suggestion & { on: boolean })[]>([])
+  const [findings, setFindings] = useState<AI.Finding[] | null>(null); const [note, setNote] = useState('')
   const unknown = AI.unknownMessages(db).length
+  const ready = st.kind === 'Ready'
   const run = async (label: string, f: () => Promise<void>) => { setBusy(label); setErr(''); try { await f() } catch (e: any) { setErr(e.message) } setBusy('') }
-  const hasKey = !!AI.aiSettings.key
+  const send = (text = q) => text.trim() && run('ask', async () => { setChat(c => [...c, { me: true, text }]); setQ(''); const r = await AI.ask(db, text); setChat(c => [...c, { me: false, text: r.answer, tools: r.tools, local: r.local }]) })
   return <Page title="AI assistant">
-    {!hasKey && <p className="note">Add your free Gemini API key in <a href="#/settings">Settings</a> to use the assistant.</p>}
-    <Card title="Ask about your money"><p className="muted">Gemini sees monthly totals, categories and top merchants only — never account numbers, names or message text.</p>
-      <div className="row"><input className="grow" value={q} onChange={e => setQ(e.target.value)} onKeyDown={e => e.key === 'Enter' && q && run('ask', async () => setA(await AI.ask(db, q)))} placeholder="How much did I spend on food delivery this financial year?" />
-        <button className="primary" disabled={!hasKey || !q || !!busy} onClick={() => run('ask', async () => setA(await AI.ask(db, q)))}>{busy === 'ask' ? 'Thinking…' : 'Ask'}</button></div>
-      {a && <div className="answer">{a}</div>}</Card>
+    <p className="muted">{ready ? `On-device model ready (${st.model}). ` : st.kind === 'Downloading' ? `Downloading the model… ${Math.round(st.progress * 100)}%. ` : 'No model downloaded — answers come from built-in rules. '}
+      Everything runs in this browser; nothing is sent anywhere. <a href="#/settings">Model settings</a></p>
+    <Card title="Ask about your money">
+      <div className="chat">{chat.map((m, i) => <div key={i} className={'bubble ' + (m.me ? 'me' : 'ai')}>{m.text}{!m.me && <small>{m.local ? 'Rules' : 'On-device model'}{m.tools?.length ? ' · looked up: ' + [...new Set(m.tools)].join(', ') : ''}</small>}</div>)}
+        {busy === 'ask' && <div className="bubble ai">Thinking…</div>}</div>
+      <div className="chips" style={{ margin: '10px 0' }}>{['Compare my food spend this month vs last month', 'What bills are due in the next 15 days?', 'What are my balances?', 'How much did I spend last month?'].map(x => <button key={x} className="chip" disabled={!!busy} onClick={() => send(x)}>{x}</button>)}</div>
+      <div className="row"><input className="grow" value={q} onChange={e => setQ(e.target.value)} onKeyDown={e => e.key === 'Enter' && send()} placeholder="Ask anything about your spending, bills, balances, policies…" />
+        <button className="primary" disabled={!q || !!busy} onClick={() => send()}>Ask</button></div></Card>
+    <Card title="Subscriptions & unusual spending" actions={<button disabled={!!busy} onClick={() => run('audit', async () => { const f = AI.audit(db); setFindings(f); setNote(''); if (ready && f.length) setNote(await AI.auditNote(f) ?? '') })}>{busy === 'audit' ? 'Checking…' : 'Check now'}</button>}>
+      <p className="muted">Looks for double charges, subscriptions that got dearer and categories well above their usual level.</p>
+      {findings && (!findings.length ? <Empty>Nothing unusual found.</Empty> : findings.map((f, i) => <div key={i} className="kv"><span><b>{f.title}</b><br /><small className="muted">{f.detail}</small></span><span className={'pill ' + (f.kind === 'duplicate' ? 'SUSPECTED_DUPLICATE' : 'NEEDS_REVIEW')}>{{ duplicate: 'Double charge?', price_hike: 'Price up', spike: 'Spike' }[f.kind]}</span></div>))}
+      {note && <div className="answer">{note}</div>}</Card>
     <Card title="Monthly summary" actions={<MonthSwitch ym={ym} set={setYm} />}>
       {saved ? <div className="answer">{saved.text}</div> : <Empty>No summary for {monthLabel(ym)} yet.</Empty>}
-      <button disabled={!!busy} onClick={() => run('sum', async () => { const text = await AI.summary(db, ym); db.put('summaries', { month: ym, text, source: hasKey ? 'AI' : 'LOCAL', createdAt: Date.now() }, saved?.uid) })}>{busy === 'sum' ? 'Writing…' : saved ? 'Write again' : 'Write summary'}</button></Card>
-    <Card title="Messages the rules could not read"><p>{unknown} skipped message(s) mention an amount. Gemini reads them with identifiers masked; results go to Review for your approval.</p>
-      <button disabled={!hasKey || !unknown || !!busy} onClick={() => run('read', async () => { const s = await AI.readUnknown(db); setSugg(s.map(x => ({ ...x, on: true }))); if (!s.length) setErr('No transactions found in those messages.') })}>{busy === 'read' ? 'Reading…' : 'Read with AI'}</button>
-      {sugg.length > 0 && <><table className="tbl"><tbody>{sugg.map((s, i) => <tr key={i}><td><input type="checkbox" checked={s.on} onChange={e => setSugg(sugg.map((x, j) => j === i ? { ...x, on: e.target.checked } : x))} /></td><td>{fmtDay(s.dateMillis)}</td><td>{s.merchant ?? '—'}</td><td>{typeLabel(s.type)}</td><td>{s.categoryId}</td><td className="r">{money(s.amountPaise)}</td></tr>)}</tbody></table>
-        <button className="primary" onClick={() => { const now = Date.now(); sugg.filter(s => s.on).forEach(s => { const raw = db.get('raw_messages', s.rawUid); const id = db.put('transactions', { type: s.type, direction: s.direction, status: 'NEEDS_REVIEW', amountPaise: s.amountPaise, dateMillis: s.dateMillis, merchantName: s.merchant, categoryId: s.categoryId, confidence: s.confidence, sources: raw?.source ?? 'SMS', note: 'Read by AI — please check', createdAt: now, updatedAt: now, method: 'OTHER' }); db.put('raw_messages', { outcome: 'RECOGNISED', transactionId: id, confidence: s.confidence }, s.rawUid) }); setSugg([]); go('review') }}>Add selected to Review</button></>}</Card>
+      <button disabled={!!busy} onClick={() => run('sum', async () => { const r = await AI.summary(db, ym); db.put('summaries', { month: ym, text: r.text, source: r.source, createdAt: Date.now() }, saved?.uid) })}>{busy === 'sum' ? 'Writing…' : saved ? 'Write again' : 'Write summary'}</button></Card>
+    <Card title="Messages the rules could not read"><p>{unknown} skipped message(s) mention an amount. The on-device model suggests the payee and category; amounts come from the message itself, and every result waits in Review.</p>
+      <button disabled={!ready || !unknown || !!busy} onClick={() => run('read', async () => { const s = await AI.readUnknown(db); setSugg(s.map(x => ({ ...x, on: true }))); if (!s.length) setErr('No transactions found in those messages.') })}>{busy === 'read' ? 'Reading…' : 'Read them'}</button>
+      {sugg.length > 0 && <><table className="tbl"><tbody>{sugg.map((s, i) => <tr key={i}><td><input type="checkbox" checked={s.on} onChange={e => setSugg(sugg.map((x, j) => j === i ? { ...x, on: e.target.checked } : x))} /></td><td>{fmtDay(s.dateMillis)}</td><td>{s.merchant ?? '—'}</td><td>{categoryPath(s.categoryId, categories(db))}</td><td className="r">{money(s.amountPaise)}</td></tr>)}</tbody></table>
+        <button className="primary" onClick={() => { const now = Date.now(); sugg.filter(s => s.on).forEach(s => { const id = db.put('transactions', { type: s.type, direction: s.direction, status: 'NEEDS_REVIEW', amountPaise: s.amountPaise, dateMillis: s.dateMillis, merchantName: s.merchant, categoryId: s.categoryId, method: 'OTHER', confidence: s.confidence, sources: 'SMS', createdAt: now, updatedAt: now }); db.put('raw_messages', { transactionId: id, outcome: 'RECOGNISED' }, s.rawUid); db.put('audit_log', { transactionId: id, at: now, action: 'CREATED', before: null, after: 'AI (on-device)' }) }); setSugg([]); toast('Added to Review') }}>Send to Review</button></>}</Card>
     {err && <p className="err">{err}</p>}
   </Page>
+}
+
+/** Re-renders when the on-device model's state changes. */
+export function useLlm(): AI.LlmState {
+  const [st, setSt] = useState(AI.llm.state)
+  useEffect(() => AI.llm.subscribe(setSt), [])
+  return st
 }
 
