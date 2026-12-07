@@ -1,6 +1,6 @@
 # Kosh — project handover
 
-Everything a person or an AI agent needs to understand, build, run and continue Kosh — including from a different GitHub, Google or Claude account. Last updated 20 Nov 2026, at Android **1.0.2** (versionCode 8) and web build of the same commit.
+Everything a person or an AI agent needs to understand, build, run and continue Kosh — including from a different GitHub, Google or Claude account. Last updated 7 Dec 2026, at Android **1.1.0** (versionCode 9) and web build of the same commit.
 
 ---
 
@@ -22,7 +22,10 @@ There is **no server** of our own. Everything is free-tier: GitHub Pages (public
 - Rule-based recognition engine with a **confidence score 0–100**. Defaults (configurable): **≥95 auto-saved**, **80–94 "Check" queue**, **<80 "Review" queue**, suspected duplicates held. Only `POSTED` transactions count in totals.
 - **Transfers are not income/expense**: ATM withdrawal = bank → Cash transfer; cash deposit = Cash → bank; credit-card bill payment = bank → card transfer; own-account transfers. Cash spending is an expense from the Cash account.
 - Accounts: bank, credit card, wallet, cash. Balance = opening balance + inflows − outflows of POSTED transactions (both sides of transfers). Card "owed" = −balance. **Correct balance** creates a `transfers.adjust` transfer (or changes the opening balance).
-- Split transactions across categories; budgets (with rollover); recurring payments with reminders; savings goals.
+- Split transactions across categories; budgets (with two-way rollover: left-over adds to next month, overspending is taken off); recurring payments with reminders; savings goals.
+- **1.1 planning**: bills & EMI calendar (month grid), cashflow runway (30/90/365-day projection), shared expenses (people, bills split equally / by amount / percent / shares, settle-up with the fewest payments).
+- **1.1 privacy**: privacy mode masks every amount as `₹ ••••` (eye button; `.` key on web); phone relock delay and "hide in recent apps"; **24-word recovery phrase** for the sync key.
+- **1.1 ingestion**: photo of a shop receipt → merchant/date/total read on the device → pre-filled expense with the photo attached; CSV/Excel column-mapping wizard for unknown layouts; side-by-side duplicate compare (Merge / Keep both / Discard).
 - **Investments limited by owner's choice to LIC, insurance and bonds**, plus FD/RD added in future. Only **amounts paid** are tracked (no market value, no MF/stocks/gold/portfolio). Payment history + policy documents (encrypted in Drive).
 - Reports: monthly, annual (**Indian FY April–March**), category, merchant, income, cash, transfers, LIC premium history, bond instalment history; CSV/Excel/print.
 - Insights (phone): recurring expense ratio (month/year), discretionary burn rate for quick commerce (optionally food delivery), savings rate, time-of-day greeting.
@@ -46,6 +49,7 @@ Accounts: Union Bank, HDFC, Karnataka Bank. Credit cards: HSBC, HDFC, RBL. Real 
 | 1.0 | Google Drive sync, 12-month archive, Gemini agents, screenshot OCR, CSV import (phone), **web app**, GitHub Pages | Drive is the only sync provider; Gemini free tier with masked data; investments = LIC/insurance/bonds (+ future FD/RD), **SIP/PPF dropped**; GitHub user `gourishankarbp-god` |
 | 1.0.1 | Gemini 503 handling: retry once, then fall back through other free models | Model default `gemini-flash-latest` (alias survives renames) |
 | 1.0.2 | Correct balance / amount owed (web + phone); web Categories & rules page; privacy page for the OAuth consent screen | Adjustment is a `TRANSFER` in `transfers.adjust`, not income/expense |
+| 1.1.0 | Schema 4 (attachments, people, shared bills/shares, settlements); privacy mode; relock delay + secure window; 24-word recovery phrase; two-way budget rollover; bills calendar; cashflow runway; shared expenses; receipt photos; column-mapping import; duplicate compare; web split into lazy-loaded page modules with keyboard shortcuts | Investments unchanged and local on-device AI postponed (owner's choice). Recovery phrase = BIP-39 encoding of the existing key, so the sync format is unchanged. Only **new** tables were added, so a 1.0.2 phone keeps syncing (it skips them). Receipts get their own `attachments` table instead of changing `documents` |
 
 ---
 
@@ -62,24 +66,25 @@ kosh/
 ├── keystore/  (NOT in git)      kosh-release.jks + signing.properties — release signing key
 ├── app/                         Android app
 │   ├── build.gradle.kts         SDK 35, minSdk 26, versionCode/Name, signing, deps
-│   ├── schemas/…/AppDatabase/{1,2,3}.json   Room schema history (used by migration test and to generate web/src/schema.ts)
+│   ├── schemas/…/AppDatabase/{1,2,3,4}.json   Room schema history (used by migration test and to generate web/src/schema.ts)
 │   └── src/
 │       ├── main/AndroidManifest.xml
 │       ├── main/java/com/prash/kosh/
 │       │   ├── KoshApp.kt               Manual DI container (db, repo, settings, backup, sync, ai), schedules workers
-│       │   ├── MainActivity.kt          App lock (BiometricPrompt), Compose NavHost with every route, sync-on-open
+│       │   ├── MainActivity.kt          App lock (relock delay, FLAG_SECURE option), Compose NavHost with every route, sync-on-open
 │       │   ├── ai/AiAgents.kt           Masker, Gemini client (retry/fallback), unknown-message reader, Q&A, monthly summary
 │       │   ├── backup/Backup.kt         Encrypted full backup file ("KOSH" v1, PBKDF2 210k + AES-GCM), daily BackupWorker
 │       │   ├── capture/Capture.kt       SmsReceiver, PaymentNotificationListener, SmsInboxImporter, ShareReceiverActivity, ScreenshotReader (ML Kit)
 │       │   ├── data/
 │       │   │   ├── Entities.kt          Room entities + views (see §5)
 │       │   │   ├── Daos.kt              All queries; COUNTED = ('POSTED')
-│       │   │   ├── AppDatabase.kt       Room DB v3 (SQLCipher on device), migrations, trigger callback
-│       │   │   ├── Migrations.kt        V1→V2, V2→V3, SYNCED_TABLES, change-capture triggers
+│       │   │   ├── AppDatabase.kt       Room DB v4 (SQLCipher on device), migrations, trigger callback
+│       │   │   ├── Migrations.kt        V1→V2, V2→V3, V3→V4, SYNCED_TABLES, change-capture triggers
 │       │   │   ├── Repository.kt        Ingest pipeline, duplicates, status routing, learning, audit, splits, statement import, review-queue adds
 │       │   │   ├── PlanOps.kt           Budgets, recurring, goals, investment linking, remaining payments
+│       │   │   ├── PlanData.kt          Inputs for engine/Planning: calendar flows, everyday spend, runway, shared bills
 │       │   │   ├── Settings.kt          Non-secret prefs (thresholds, theme, name, retention…)
-│       │   │   └── Documents.kt         Policy document attach/open/delete (FileProvider)
+│       │   │   └── Documents.kt         Policy documents and transaction attachments (receipts, shrunk to 1600 px JPEG); ReceiptDraft
 │       │   ├── engine/                  Pure Kotlin, no Android deps (unit-testable)
 │       │   │   ├── Model.kt             Enums (CaptureSource, PaymentMethod, TxnType, TxnStatus, IgnoreReason…), Recognition.statusFor()
 │       │   │   ├── MessageFilter.kt     OTP/promo/failed/collect-request/reminder filtering
@@ -87,37 +92,46 @@ kosh/
 │       │   │   ├── MerchantNormalizer.kt Alias dictionary matching
 │       │   │   ├── RecognitionEngine.kt Categorise, classify type, ConfidenceScorer
 │       │   │   ├── DuplicateDetector.kt Merge vs suspected duplicate rules
-│       │   │   ├── StatementParser.kt   CSV statement → rows → message-like text
+│       │   │   ├── StatementParser.kt   CSV statement → ColumnMap (guessMap / owner's choice) → rows → message-like text
+│       │   │   ├── ReceiptParser.kt     Shop receipt OCR text → merchant, date, total (twin: web/src/receipt.ts)
+│       │   │   ├── Planning.kt          Calendar occurrences, runway forecast, splits, balances, settle-up (twin: web/src/planning.ts)
 │       │   │   ├── SeedData.kt          Categories, merchants dictionary, keyword rules, phrases
 │       │   │   ├── Metrics.kt           FY helpers, greeting, ratios, burn rate, due dates
-│       │   │   └── Money.kt             Paise formatting (Indian grouping), parsing
+│       │   │   └── Money.kt             Paise formatting (Indian grouping), parsing; privacy mask (`Money.hidden`)
 │       │   ├── notify/Notifications.kt  Channels, budget alerts, ReminderWorker (daily)
 │       │   ├── security/KeyManager.kt   Android Keystore wrap/unwrap; DB key; backup password
+│       │   ├── security/Biometric.kt    Biometric / device-PIN confirmation helper
 │       │   ├── sync/
 │       │   │   ├── SyncCrypto.kt        "KSY1" file format + HLC clock
 │       │   │   ├── RemoteStore.kt       RemoteStore interface, DriveRemoteStore (REST v3 appDataFolder), FolderRemoteStore (tests)
-│       │   │   ├── SyncEngine.kt        Push/pull/apply/compact/archive/documents (see §6)
+│       │   │   ├── SyncEngine.kt        Push/pull/apply/compact/archive/documents (see §6); setupWithKey
+│       │   │   ├── RecoveryPhrase.kt    BIP-39 24 words ↔ 256-bit sync key (twin: web/src/recovery.ts)
 │       │   │   └── SyncManager.kt       Android glue: state in prefs, GoogleAuth (Identity AuthorizationClient), SyncWorker, MaintenanceWorker
-│       │   └── ui/                      Compose screens: Home/Dashboard, Transactions, Review, Edit, Accounts, Cash, Plan hub, Budgets, Upcoming, Goals, Investments, Insights, Reports, Recognition settings, Capture, Categories/Merchant/Keyword rules, Ignored, Backup, Security, Appearance, Sync & archive, Archive month, AI assistant
+│       │   └── ui/                      Compose screens: Home/Dashboard, Transactions, Review, Edit, Accounts, Cash, Plan hub, Budgets, Upcoming, Goals, Investments, Insights, Reports, Recognition settings, Capture, Shared expenses, Runway, Bills calendar (PlanningScreens.kt), Categories/Merchant/Keyword rules, Ignored, Backup, Security, Appearance, Sync & archive, Archive month, AI assistant
 │       └── test/java/com/prash/kosh/    JUnit + Robolectric (sdk 34) tests, ScreenshotTour (renders every screen to build/screenshots)
 └── web/                         Web app
     ├── index.html               CSP, Google Identity Services script, manifest
     ├── public/                  icon.svg, manifest.webmanifest, sw.js (offline shell), privacy.html (OAuth consent screen link)
     ├── vite.config.ts           base '/kosh/' (must equal the GitHub repo name)
     ├── src/
-    │   ├── schema.ts            Generated from app/schemas/3.json: tables, columns, refs, complete()
+    │   ├── schema.ts            Generated by scripts/gen-web-schema.py from app/schemas/4.json: tables, columns, refs, complete()
     │   ├── crypto.ts            Same KSY1 format via WebCrypto + CompressionStream; Hlc
     │   ├── remote.ts            DriveStore (fetch), MemoryStore, GIS token client
     │   ├── db.ts                LocalDb: uid-keyed records in memory + IndexedDB; push/pull/apply/archive/documents
     │   ├── logic.ts             Money, dates (IST), totals, balances, budgets, due dates, import classifier
-    │   ├── statement.ts         CSV/Excel(SheetJS)/PDF(pdf.js) statement readers
+    │   ├── statement.ts         CSV/Excel(SheetJS)/PDF(pdf.js) statement readers; ColumnMap (guessMap/applyMap)
+    │   ├── receipt.ts           Shop receipt reading (tesseract.js + parser)
+    │   ├── recovery.ts, bip39-english.txt  24-word recovery phrase
+    │   ├── planning.ts          Pure planning maths (same as engine/Planning.kt)
+    │   ├── plandata.ts          Local records → planning inputs (flows, runway, shared balances)
     │   ├── importer.ts          Statement import with SMS merge; screenshot OCR (tesseract.js)
     │   ├── ai.ts                Masker, Gemini (retry/fallback), context, ask, summary, unknown messages
-    │   ├── app.tsx              Shell, routes (hash), sync controller
-    │   ├── pages.tsx            All pages
+    │   ├── app.tsx              Shell, lazy routes (hash), keyboard shortcuts (`?` lists them), privacy toggle, sync controller
+    │   ├── pages/               ui.tsx (shared parts, transaction editor, attachments), home, money (incl. duplicate compare), plan, invest, insights, more (import wizard), cloud (settings, recovery phrase), calendar, runway, shared
     │   ├── demo.ts              Sample data for ?demo
     │   ├── main.tsx, styles.css
-    └── test/web.test.ts, test/cross.test.ts (vitest)
+    └── test/web.test.ts, test/features.test.ts, test/cross.test.ts (vitest)
+├── shared-fixtures/             receipts.json, columnmap.json — the same cases are checked by Kotlin and web tests
 ```
 
 ---
@@ -132,12 +146,12 @@ kosh/
 ### Commands
 ```bash
 # Android
-./gradlew testDebugUnitTest                 # 110 tests (includes ScreenshotTour → app/build/screenshots/*.png)
+./gradlew testDebugUnitTest                 # 134 tests (includes ScreenshotTour → app/build/screenshots/*.png)
 ./gradlew assembleRelease                   # app/build/outputs/apk/release/app-release.apk (arm64 only, signed if keystore/ present)
 
 # Web
 cd web && npm ci
-npx vitest run test/web.test.ts             # unit tests
+npx vitest run test/web.test.ts test/features.test.ts   # unit tests (CI runs both)
 npm run build                               # tsc + vite → web/dist
 npx vite preview                            # http://localhost:4173/kosh/?demo
 
@@ -159,7 +173,7 @@ Push to `main` (changes under `web/`). The workflow runs the web tests, builds a
 
 ---
 
-## 5. Data model (Room v3; identical column names in sync files and the web app)
+## 5. Data model (Room v4; identical column names in sync files and the web app)
 
 Money is always **paise as Long/integer**. Dates are epoch millis; calendar logic uses **Asia/Kolkata**. Booleans are 0/1 integers.
 
@@ -173,13 +187,18 @@ Money is always **paise as Long/integer**. Dates are epoch millis; calendar logi
 | transaction_splits | id | transactionId, categoryId, amountPaise, note |
 | raw_messages | id | source, sender, body (emptied after retention), receivedAt, hash (unique), outcome, ignoreReason, confidence, transactionId |
 | audit_log | id | transactionId, at, action (CREATED/EDITED/MERGED/STATUS_*/DELETED…), before/after JSON |
-| budgets | categoryId | monthlyLimitPaise, rollover, startMonth (yyyy-MM; may be a future month — a planned budget) |
+| budgets | categoryId | monthlyLimitPaise, rollover, startMonth (yyyy-MM; may be a future month — a planned budget). Rollover (1.1): available = max(0, limit + (limit − last month's spend)) when last month was also budgeted — left-over adds, overspending subtracts |
 | recurring_rules | id | name, type, amountPaise, categoryId, merchantKey, accountId, frequency (MONTHLY/QUARTERLY/HALF_YEARLY/YEARLY/ONE_TIME), startDate, nextDueDate, lastPaidDate, remindDaysBefore, active |
 | savings_goals / goal_contributions | id | goals with target; contributions |
 | investments | id | kind (LIC/INSURANCE/BOND/FD/RD; legacy SIP/PPF rows may exist), name, institution, refLast4, startDate, maturityDate, ratePercent, installmentPaise, frequency, sumAssuredPaise, maturityAmountPaise, matchKeywords, status, note |
 | investment_entries | id | investmentId, kind (CONTRIBUTION/WITHDRAWAL…), amountPaise, dateMillis, transactionId, note |
 | summaries | id (unique month) | month, text, source (AI/LOCAL), createdAt |
 | documents | id | investmentId, name, mime, sizeBytes, fileKey (file in app storage and `doc-<fileKey>.kosh` in Drive), addedAt |
+| attachments | id | transactionId, kind (RECEIPT/FILE), name, mime, sizeBytes, fileKey (same `doc-<fileKey>.kosh` files as documents), addedAt |
+| people | id | name, note, archived, createdAt — people you share costs with |
+| shared_bills | id | title, groupName, dateMillis, totalPaise, paidById (→ people; null = me), splitMode (EQUAL/EXACT/PERCENT/SHARES, how it was entered), transactionId (my own expense for my share, if recorded), note, createdAt |
+| shared_bill_shares | id | billId, personId (null = me), sharePaise — the parts add up to the bill total |
+| settlements | id | fromPersonId, toPersonId (null = me), amountPaise, dateMillis, transactionId, note |
 | archive_index | month (yyyy-MM) | income, expense, refunds, invested, transfers, recurring, quickCommerce, categoryTotalsJson (top-level category → paise), transactionCount, archivedAt |
 | sync_meta | (tbl, uid) | uid ↔ localKey map, version, deleted |
 | sync_outbox | seq | tbl, localKey, op (U/D), at — filled by triggers |
@@ -190,7 +209,7 @@ Money is always **paise as Long/integer**. Dates are epoch millis; calendar logi
 
 **Loans and debit cards (web feature, stored in existing tables so the phone syncs them unchanged).** A loan is a `WALLET` account named `Lent · <person>` / `Borrowed · <person>` with `bank = 'Lent'|'Borrowed'`; lending, receiving back and paying back are `TRANSFER`s (category `transfers.people`) between the user's account and that loan account; "closing" a loan sets `archived = 1`. A debit card is a `WALLET` account with `bank = 'debit:<uid of the linked bank account>'` that never holds money — the web editor rewrites `accountId` to the linked bank account on save. The phone currently shows loans/cards as plain wallets (it counts loan balances in its wallet total) and has no UI for them; native phone screens would need a schema-free port of `web/src/loans.ts` plus `isLoanAcct` / `isDebitCard` filters in its account lists and totals.
 
-Migrations: V1→V2 (plans), V2→V3 (accounts/cash/splits/sync tables). `MigrationTest` checks 1→2→3 with real schema JSON. To change the schema: add entity changes, bump version, write `V3_TO_V4`, export schema 4.json, extend `MigrationTest`, **regenerate `web/src/schema.ts`** (see §7), and keep `SYNCED_TABLES` / web `TABLE_ORDER` / `REFS` in sync.
+Migrations: V1→V2 (plans), V2→V3 (accounts/cash/splits/sync tables), V3→V4 (attachments, people, shared_bills, shared_bill_shares, settlements — new tables only). `MigrationTest` checks 1→…→4 and 3→4 with real schema JSON. To change the schema: add entity changes, bump version, write `V4_TO_V5`, export schema 5.json, extend `MigrationTest`, **regenerate `web/src/schema.ts`** (`python3 scripts/gen-web-schema.py`, see §7), and keep `SYNCED_TABLES` / web `TABLE_ORDER` / `REFS` in sync.
 
 ---
 
@@ -204,14 +223,15 @@ All files live in Drive **appDataFolder** (invisible in the Drive UI; only this 
 | `kosh-meta.json` (plain JSON) | `{format:1, salt:b64(16 bytes), iterations:210000, check:b64(encrypt(key,"kosh-sync-check-v1"))}` — created by the first device (the phone) |
 | `ops-<device>-<seq 10 digits>.kosh` | One batch of changes from one device; never rewritten. `{format, device, seq, createdAt, changes:[…]}` |
 | `snap-<hlc>.kosh` | Full state `{format, device, createdAt, records:[…], cursors:{device:seq}}`; written by the phone when ≥300 ops files exist; ops covered by it and older than 14 days are deleted |
-| `archive-<yyyy-MM>.kosh` | `{format, month, records:[…]}` — transactions, splits, raw messages, audit rows of a month moved off devices |
-| `doc-<fileKey>.kosh` | An attached document's bytes |
+| `archive-<yyyy-MM>.kosh` | `{format, month, records:[…]}` — transactions, splits, raw messages, audit rows and attachment rows of a month moved off devices (the photos stay as `doc-` files) |
+| `doc-<fileKey>.kosh` | An attached document's or receipt's bytes |
 
 ### Encryption (`SyncCrypto.kt`, `web/src/crypto.ts`)
 ```
 key  = PBKDF2-HMAC-SHA256(passphrase, salt, 210000, 256 bits)
 file = "KSY1" || iv(12 bytes) || AES-256-GCM(gzip(plaintext), aad="KSY1")   (16-byte tag appended, as Java/WebCrypto do)
 ```
+**Recovery phrase (1.1)**: the 32-byte key + its first SHA-256 byte as checksum, read as 24 × 11-bit indexes into the BIP-39 English list (`RecoveryPhrase.kt`, `web/src/recovery.ts`, both checked against the official vectors). Joining with the words skips PBKDF2 and checks `check` as usual. The phone shows the words after biometric/PIN confirmation from its stored key; the web asks for the passphrase again (its CryptoKey is non-extractable) and uses `LocalDb.exportKey`.
 Wrong passphrase → GCM tag failure → `WrongPassphrase`. The passphrase never leaves devices; on Android the derived key is wrapped by the Keystore; on web the CryptoKey is stored non-extractable in IndexedDB.
 
 ### Records and changes
@@ -220,7 +240,7 @@ Wrong passphrase → GCM tag failure → `WrongPassphrase`. The passphrase never
 { "t": "transactions", "u": "<uid>", "v": "<hlc version>", "d": true }            // delete (tombstone)
 ```
 - `r` holds every column **except** the local integer key; for string-keyed tables (`categories`, `merchants`, `budgets`, `archive_index`) the uid **is** the key and the key column is included.
-- Reference columns (`REFS`: e.g. `transactions.accountId`, `toAccountId`, `linkedTxnId`, `recurringId`; `transaction_splits.transactionId`; `raw_messages.transactionId`; `audit_log.transactionId`; `investment_entries.investmentId/transactionId`; `goal_contributions.goalId`; `recurring_rules.accountId`; `documents.investmentId`) carry the **uid** of the referenced record. Unknown references apply as null.
+- Reference columns (`REFS`: e.g. `transactions.accountId`, `toAccountId`, `linkedTxnId`, `recurringId`; `transaction_splits.transactionId`; `raw_messages.transactionId`; `audit_log.transactionId`; `investment_entries.investmentId/transactionId`; `goal_contributions.goalId`; `recurring_rules.accountId`; `documents.investmentId`; 1.1: `attachments.transactionId`, `shared_bills.paidById/transactionId`, `shared_bill_shares.billId/personId`, `settlements.fromPersonId/toPersonId/transactionId`) carry the **uid** of the referenced record. Unknown references apply as null.
 - Deterministic uids so seed data from two devices matches: Cash account `acct:cash`; accounts with last4 `acct:<bank lowercase>:<last4>:<kind lowercase>`; keyword rules `kw:<keyword>`. Otherwise random UUIDs.
 - Writers must send **complete** rows (all NOT NULL columns) — the phone inserts with ContentValues. The web uses `complete()` from `schema.ts`.
 - **Version** = hybrid logical clock string `%013d-%04d-%s` (millis-counter-device). Compare as strings; newest wins (last-writer-wins per record). Devices `observe()` remote versions to stay ahead.
@@ -232,7 +252,8 @@ Wrong passphrase → GCM tag failure → `WrongPassphrase`. The passphrase never
 - **Pull**: list `ops-*` of other devices; if no cursors yet or a gap exists (ops tidied away) apply the latest snapshot first; then apply each newer ops file in seq order and advance `cursors[device]`.
 - **Web**: device id `w<10 hex>`; keeps records in uid space (no local ids); `connect()` requires an existing meta (phone must be set up first).
 - **Archive** (phone only, weekly while charging, `MaintenanceWorker`): months before `firstKeptMonth = currentMonth − 11` → push pending → write/merge `archive-<month>.kosh` → upsert `archive_index` (synced) → delete those rows locally with suppress on. Any device applying an `archive_index` record drops that month's transactions locally. Web/phone "Archive" screens read the archive file on request (read-only).
-- **Documents**: phone uploads local files missing in Drive and downloads missing ones; web downloads on click and uploads new ones.
+- **Documents and attachments**: phone uploads local files missing in Drive and downloads missing ones; web downloads on click and uploads new ones (receipt photos are shrunk to ≤1600 px JPEG first, ≤10 MB).
+- **Older clients**: a device that does not know a table skips its records, so 1.0.2 phones keep syncing; they simply don't show or snapshot the 1.1 tables. Update the phone before relying on shared expenses or receipts there.
 
 ### Android scheduling (battery)
 | Work | Trigger | Constraints |
@@ -248,8 +269,8 @@ Web: push 20 s after last edit (only with a live token); pull every 10 min only 
 ## 7. Keeping phone and web consistent (checklist for changes)
 
 1. Schema change → bump Room version + migration + `MigrationTest` → regenerate `web/src/schema.ts` from `app/schemas/com.prash.kosh.data.AppDatabase/<n>.json` (the generator logic: list columns per table in `TABLE_ORDER`, skip integer `id` keys, keep text keys; mark NOT NULL and defaults). Update `REFS` on both sides if a new reference column appears.
-2. Business rules duplicated in both clients: balances (`balanceOf`), counted = POSTED, expense lines with splits, budget rollover, FY = Apr–Mar, transfer categories (`transfers.cash`, `transfers.cashdep`, `transfers.ccbill`, `transfers.self`, `transfers.adjust`), import classification, Gemini masking. Change both and their tests.
-3. Run `scripts/cross-test.sh` after any sync-format change.
+2. Business rules duplicated in both clients: balances (`balanceOf`), counted = POSTED, expense lines with splits, budget rollover (two-way), planning maths (`Planning.kt` ↔ `planning.ts`: occurrences, forecast, splitEqual/splitWeighted, balances, simplify), receipt parsing, statement `ColumnMap`, `mergeDuplicate`, recovery phrase, privacy mask text `₹ ••••`, FY = Apr–Mar, transfer categories (`transfers.cash`, `transfers.cashdep`, `transfers.ccbill`, `transfers.self`, `transfers.adjust`), import classification, Gemini masking. Change both and their tests.
+3. Run `scripts/cross-test.sh` after any sync-format change (it now covers the schema-4 tables and joining with the 24 words). Shared cases live in `shared-fixtures/`; add to them rather than copying cases into each test.
 4. Web base path `/kosh/` must equal the repo name; OAuth Web client origin must equal the Pages origin.
 
 ---
@@ -284,7 +305,7 @@ Web import uses `statement.ts` (+ SheetJS for Excel, pdf.js for PDF with table d
 | OAuth Android client | package `com.prash.kosh` + SHA-1 above (no ID needed in code) |
 | OAuth Web client | origin `https://gourishankarbp-god.github.io`; its Client ID is pasted in web Settings (stored in `localStorage['kosh.clientId']`; can also be baked in via env `VITE_GOOGLE_CLIENT_ID`) |
 | Gemini | free key from aistudio.google.com, pasted per device |
-| Sync passphrase | known only to the owner; unrecoverable |
+| Sync passphrase | known only to the owner. If forgotten, the **24-word recovery phrase** (phone: Sync & archive → Show recovery phrase) reconnects any device |
 | Instruction manual / setup guide | Claude Docs artifacts in the owner's Claude account (copies of the content live in this file) |
 
 ---
@@ -319,7 +340,11 @@ Everything needed is in this repo. Start with: build + tests (§4), read §5–�
 - Investments auto-linking from SMS exists only on the phone; web statement import categorises LIC/bond payments but does not create `investment_entries`.
 - Web screenshot OCR downloads Tesseract data (~10 MB) from jsDelivr on first use; Content-Security-Policy in `index.html` allows `cdn.jsdelivr.net` and `tessdata.projectnaptha.com`.
 - PDF statement parsing is heuristic; scanned PDFs need CSV/Excel instead.
-- Recurring payments on web: no reminders (phone sends notifications).
+- Recurring payments on web: browser notifications only while the tab is open (opt-in); the phone sends the real reminders (ahead, and again on the day).
+- A 1.0.2 phone ignores the 1.1 tables and leaves them out of the snapshots it writes; update the phone to 1.1.0.
+- Local photo files of archived months stay in app storage (rows move to the archive file); the encrypted backup file does not include attachments (the photos are in Drive).
+- Web can attach receipts only while sync is connected (files live in Drive).
+- Runway is an estimate: everyday spending is the 90-day average excluding recurring payments; one-off big purchases skew it.
 - APK ~32 MB (ML Kit bundled model, R8 off). Enabling R8 needs keep rules for kotlinx-serialization and Room.
 - Old SIP/PPF investment rows from 0.2 are still displayed if present but cannot be created.
 
@@ -332,11 +357,15 @@ Everything needed is in this repo. Start with: build + tests (§4), read §5–�
 | `RecognitionEngineTest`, `RealSamplesTest`, `RealSamplesNov19Test` | Parsing templates and real bank SMS of the owner's banks; filters; categories; confidence |
 | `DuplicateDetectorTest` | Merge / suspected duplicate rules |
 | `MetricsTest` | FY, greeting, ratios, burn rate, due dates, budgets |
-| `StatementParserTest` | CSV column detection, Dr/Cr |
+| `StatementParserTest`, `ColumnMapTest` | CSV column detection, Dr/Cr, explicit column maps (shared fixture) |
+| `ReceiptParserTest` | Receipt merchant/date/total (shared fixture) |
+| `PlanningTest`, `SharedSplitTest` | Calendar, runway, splits, balances, settle-up, split entry validation |
+| `PrivacyTest`, `RecoveryPhraseTest`, `DuplicateMergeTest` | Privacy mask, BIP-39 vectors and round trip, duplicate merge rule |
 | `RepositoryTest`, `PlanOpsTest` (+`CashAndSplitTest`) | Ingest pipeline on Room, review routing, learning, audit, cash, splits, investments linking |
-| `MigrationTest` | DB upgrades 1→2→3 and outbox triggers |
-| `SyncEngineTest` | Two devices converge, LWW conflicts, deletes, wrong passphrase, encryption at rest, archive |
+| `MigrationTest` | DB upgrades 1→2→3→4, 3→4, and outbox triggers |
+| `SyncEngineTest` | Two devices converge, LWW conflicts, deletes, wrong passphrase, encryption at rest, archive, joining with the recovery phrase |
 | `CrossPlatformTest` + `web/test/cross.test.ts` | Phone ↔ web through real files (driven by `scripts/cross-test.sh`) |
 | `AiAgentsTest` | Masking, validation of AI output, aggregates-only prompts, local summary, statement merge |
-| `UiSmokeTest`, `ScreenshotTour` | Compose screens render; 34 screenshots |
+| `UiSmokeTest`, `ScreenshotTour` | Compose screens render (incl. shared expenses, runway, calendar, duplicate compare + merge); 37 screenshots |
+| `web/test/features.test.ts` | Privacy mask, BIP-39, planning, rollover, receipts, column maps, duplicate merge |
 | `web/test/web.test.ts` | Crypto, two browsers + phone ops, archive drop, statements (CSV/PDF fallback), import merge/categorise, money/balances/budgets/dates, AI masking/validation |

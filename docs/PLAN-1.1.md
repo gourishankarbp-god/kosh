@@ -1,5 +1,7 @@
 # Kosh 1.1 — upgrade plan
 
+**Status: done (7 Dec 2026, Android 1.1.0 / versionCode 9).** All items below are built on both clients and tested; details are in HANDOVER.md.
+
 Agreed scope (owner answers, 7 Dec 2026):
 - Investments: **no change** (no MF/NAV, XIRR, capital-gains export).
 - Local on-device AI (LiteRT-LM / WebLLM): **postponed** to a later round. Gemini stays as it is.
@@ -17,7 +19,7 @@ Rules kept: money in paise, Asia/Kolkata, only POSTED counts, last-4 only, no se
 | Duplicate detection | `DuplicateDetector` → `SUSPECTED_DUPLICATE` in Review | Side-by-side compare screen with Keep both / Merge / Discard |
 
 ## Schema v4 (Room 3 → 4, regenerate `web/src/schema.ts`)
-- `documents.transactionId` (nullable ref → transactions) — receipts attach to transactions; `investmentId` becomes nullable.
+- New `attachments` table (transactionId, kind, name, mime, sizeBytes, fileKey, addedAt) for receipts. *(Changed during the work: making `documents.investmentId` nullable would have broken 1.0.2 phones, which require it; a new table is simply skipped by them.)*
 - New synced tables for shared expenses (Splitwise-style):
   - `people` (id, name, note, archived)
   - `shared_bills` (id, title, groupName, dateMillis, totalPaise, paidById → people|null = me, transactionId → transactions|null, note, createdAt)
@@ -41,9 +43,9 @@ Rules kept: money in paise, Asia/Kolkata, only POSTED counts, last-4 only, no se
 13. **Docs & versions** — HANDOVER updated (schema 4, new features), versionCode 9 / 1.1.0.
 
 ## Verification
-- `./gradlew testDebugUnitTest` (needs Android SDK: dl.google.com must be reachable from this machine).
-- `cd web && npx vitest run`, `npm run build`, Playwright screenshots of `?demo`.
-- `scripts/cross-test.sh` phone → web → phone with the v4 tables.
+- `./gradlew testDebugUnitTest` — 134 tests pass.
+- `cd web && npx vitest run test/web.test.ts test/features.test.ts` — 31 tests pass; `npm run build`; Playwright run over `?demo`.
+- `scripts/cross-test.sh` phone → web → phone with the v4 tables and a recovery-phrase join — passes.
 
 ## Delivery
 - Website: push to `main` of github.com/gourishankarbp-god/kosh (redeploys Pages) — needs repo access granted to this session.
