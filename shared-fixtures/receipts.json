@@ -1,0 +1,14 @@
+[
+  {"name": "supermarket with subtotal and grand total",
+   "text": "MORE SUPERMARKET\nKoramangala, Bengaluru\nGSTIN 29ABCDE1234F1Z5\nTAX INVOICE\nBill No: 4471  Date: 14/11/2026 18:42\nMilk 1L        2   62.00\nBread              45.00\nSub Total         169.00\nCGST 2.5%           4.23\nSGST 2.5%           4.23\nGrand Total       177.46\nThank you, visit again",
+   "merchant": "More Supermarket", "date": "2026-11-14", "total": 17746},
+  {"name": "restaurant with net amount and month name",
+   "text": "Truffles Cafe\n93 4th B Cross\nTable 12   Cover 2\n03 Dec 2026   21:10\nBurger   1   395\nShake    1   245\nTotal Qty: 2\nSub-total 640.00\nService charge 32.00\nNet Amount: Rs. 1,032.50\nFSSAI 1121xxxx",
+   "merchant": "Truffles Cafe", "date": "2026-12-03", "total": 103250},
+  {"name": "pharmacy: amount on the next line, ISO date",
+   "text": "*** Apollo Pharmacy ***\nInvoice 88213\n2026-10-09\nParacetamol 500   30.50\nTOTAL\n30.50\n",
+   "merchant": "Apollo Pharmacy", "date": "2026-10-09", "total": 3050},
+  {"name": "no label: largest amount with paise",
+   "text": "Ravi Kirana Stores\n5-1-26\nRice 5kg 410.00\nDal 1kg 128.00\nOil 1L 165.00",
+   "merchant": "Ravi Kirana Stores", "date": "2026-01-05", "total": 41000}
+]

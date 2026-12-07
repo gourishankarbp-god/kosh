@@ -41,55 +41,89 @@ object StatementParser {
     }
 
     private fun money(s: String): Long? {
-        val t = s.replace(Regex("""(?i)inr|rs\.?|₹|,|\s"""), "").removeSuffix("Dr").removeSuffix("Cr").removeSuffix("DR").removeSuffix("CR")
+        val t = s.replace(Regex("""(?i)inr|rs\.?|₹|,|\s|[()]"""), "").removeSuffix("Dr").removeSuffix("Cr").removeSuffix("DR").removeSuffix("CR")
         if (t.isEmpty() || t == "-" ) return null
         return t.toBigDecimalOrNull()?.movePointRight(2)?.toLong()?.let { kotlin.math.abs(it) }?.takeIf { it > 0 }
     }
 
-    /** Parses a whole CSV text. Rows that are not transactions (opening balance, totals) are skipped. */
-    fun parseCsv(text: String): List<Row> {
+    /** Splits CSV text into cells, guessing the separator (comma, semicolon or tab). */
+    fun csvRows(text: String): List<List<String>> {
         val lines = text.lines().filter { it.isNotBlank() }
-        val sep = if (lines.take(30).sumOf { it.count { c -> c == ';' } } > lines.take(30).sumOf { it.count { c -> c == ',' } }) ';' else ','
-        val rows = lines.map { splitCsv(it, sep) }
-        return parseTable(rows)
+        val head = lines.take(30)
+        val commas = head.sumOf { it.count { c -> c == ',' } }
+        val sep = when {
+            head.sumOf { it.count { c -> c == ';' } } > commas -> ';'
+            head.sumOf { it.count { c -> c == '\t' } } > commas -> '\t'
+            else -> ','
+        }
+        return lines.map { splitCsv(it, sep) }
+    }
+
+    /** Parses a whole CSV text. Rows that are not transactions (opening balance, totals) are skipped. */
+    fun parseCsv(text: String): List<Row> = parseTable(csvRows(text))
+
+    /**
+     * Which column holds what. [header] is the header row (-1 = none; data starts at the first row).
+     * Columns are 0-based, -1 = not present. With [signed], a single amount column is negative for money out
+     * and positive for money in; otherwise it is money out unless marked Cr.
+     * The web app has the same structure (web/src/statement.ts).
+     */
+    data class ColumnMap(
+        val header: Int, val date: Int, val desc: Int,
+        val debit: Int = -1, val credit: Int = -1, val amount: Int = -1, val drcr: Int = -1, val ref: Int = -1,
+        val signed: Boolean = false,
+    ) {
+        val usable: Boolean get() = date >= 0 && (debit >= 0 || credit >= 0 || amount >= 0)
+    }
+
+    /** Finds the header row and columns of a bank statement table, or null if it doesn't look like one. */
+    fun guessMap(rows: List<List<String>>): ColumnMap? {
+        val headerIdx = rows.indexOfFirst { r -> val l = r.map { it.lowercase() }; l.any { "date" in it } && l.any { it.contains("narration") || it.contains("description") || it.contains("particular") || it.contains("details") || it.contains("remarks") } }
+        if (headerIdx < 0) return null
+        val h = rows[headerIdx].map { it.lowercase().trim() }
+        fun col(vararg keys: String, not: String? = null) = h.indexOfFirst { c -> keys.any { it in c } && (not == null || not !in c) }
+        return ColumnMap(
+            header = headerIdx,
+            date = col("txn date", "transaction date", "tran date").takeIf { it >= 0 } ?: col("date", not = "value"),
+            desc = col("narration", "description", "particular", "details", "remarks"),
+            debit = col("withdrawal", "debit", "dr amount", "paid out"),
+            credit = col("deposit", "credit", "cr amount", "paid in"),
+            amount = col("amount", not = "balance"),
+            drcr = h.indexOfFirst { it == "dr/cr" || it == "cr/dr" || it == "type" || it == "dr / cr" },
+            ref = col("ref", "chq", "cheque"),
+        )
     }
 
     /** Shared by CSV here and (in the web app) Excel/PDF tables. */
-    fun parseTable(rows: List<List<String>>): List<Row> {
-        val headerIdx = rows.indexOfFirst { r -> val l = r.map { it.lowercase() }; l.any { "date" in it } && l.any { it.contains("narration") || it.contains("description") || it.contains("particular") || it.contains("details") || it.contains("remarks") } }
-        if (headerIdx < 0) return emptyList()
-        val h = rows[headerIdx].map { it.lowercase() }
-        fun col(vararg keys: String, not: String? = null) = h.indexOfFirst { c -> keys.any { it in c } && (not == null || not !in c) }
-        val date = col("txn date", "transaction date", "tran date").takeIf { it >= 0 } ?: col("date", not = "value")
-        val desc = col("narration", "description", "particular", "details", "remarks")
-        val debit = col("withdrawal", "debit", "dr amount", "paid out")
-        val credit = col("deposit", "credit", "cr amount", "paid in")
-        val amount = col("amount", not = "balance")
-        val drcr = h.indexOfFirst { it == "dr/cr" || it == "cr/dr" || it == "type" || it == "dr / cr" }
-        val ref = col("ref", "chq", "cheque")
+    fun parseTable(rows: List<List<String>>): List<Row> = guessMap(rows)?.let { applyMap(rows, it) } ?: emptyList()
+
+    /** Reads the rows below the header with an explicit [map] (from [guessMap] or chosen by the owner). */
+    fun applyMap(rows: List<List<String>>, map: ColumnMap): List<Row> {
+        if (!map.usable) return emptyList()
         val out = ArrayList<Row>()
-        for (r in rows.drop(headerIdx + 1)) {
+        for (r in rows.drop(map.header + 1)) {
             fun at(i: Int) = if (i in r.indices) r[i] else ""
-            val d = parseDate(at(date)) ?: continue
-            val narration = at(desc).replace(Regex("""\s+"""), " ").trim()
+            val d = parseDate(at(map.date)) ?: continue
+            val narration = at(map.desc).replace(Regex("""\s+"""), " ").trim().ifEmpty { if (map.desc < 0) "Imported" else "" }
             if (narration.isEmpty() || narration.contains("opening balance", true) || narration.contains("closing balance", true)) continue
-            val dr = if (debit >= 0 && debit != amount) money(at(debit)) else null
-            val cr = if (credit >= 0 && credit != amount) money(at(credit)) else null
+            val dr = if (map.debit >= 0 && map.debit != map.amount) money(at(map.debit)) else null
+            val cr = if (map.credit >= 0 && map.credit != map.amount) money(at(map.credit)) else null
             val (paise, isDebit) = when {
                 dr != null -> dr to true
                 cr != null -> cr to false
-                amount >= 0 -> {
-                    val raw = at(amount); val m = money(raw) ?: continue
-                    val flag = at(drcr).lowercase()
+                map.amount >= 0 -> {
+                    val raw = at(map.amount); val m = money(raw) ?: continue
+                    val flag = at(map.drcr).lowercase()
+                    val negative = raw.trim().startsWith("-") || (raw.trim().startsWith("(") && raw.trim().endsWith(")"))
                     m to when {
-                        flag.startsWith("cr") || raw.endsWith("Cr", true) -> false
-                        flag.startsWith("dr") || raw.endsWith("Dr", true) || raw.trim().startsWith("-") -> true
-                        else -> true
+                        flag.startsWith("cr") || raw.trim().endsWith("Cr", true) -> false
+                        flag.startsWith("dr") || raw.trim().endsWith("Dr", true) || negative -> true
+                        else -> !map.signed
                     }
                 }
                 else -> continue
             }
-            out += Row(d.atTime(12, 0).atZone(IST).toInstant().toEpochMilli(), narration, paise, isDebit, at(ref).takeIf { it.length >= 6 })
+            out += Row(d.atTime(12, 0).atZone(IST).toInstant().toEpochMilli(), narration, paise, isDebit, at(map.ref).takeIf { it.length >= 6 })
         }
         return out
     }

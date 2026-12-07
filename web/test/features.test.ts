@@ -1,3 +1,6 @@
+import { applyMap, csvRows, guessMap, parseCsv } from '../src/statement'
+import { parseReceipt } from '../src/receipt'
+import { readFileSync } from 'node:fs'
 import { describe, expect, it, afterEach } from 'vitest'
 import { money, compact, setAmountsHidden, MASKED } from '../src/logic'
 
@@ -94,5 +97,31 @@ describe('budget rollover both ways (same as Metrics.budgetAvailable)', () => {
     expect(budgetStatus(db, thisMonth())[0].available).toBe(800_000)
     db.put('transactions', { amountPaise: 2_500_000 }, t)
     expect(budgetStatus(db, thisMonth())[0].available).toBe(0)
+  })
+})
+
+// ---------------------------------------------------------------- receipts (same fixtures as ReceiptParserTest.kt)
+describe('receipt reading', () => {
+  const fixtures = JSON.parse(readFileSync(new URL('../../shared-fixtures/receipts.json', import.meta.url), 'utf8'))
+  for (const f of fixtures) it(f.name, () => {
+    expect(parseReceipt(f.text)).toEqual({ merchant: f.merchant, date: f.date, totalPaise: f.total })
+  })
+})
+
+// ---------------------------------------------------------------- column mapping (same fixture as ColumnMapTest.kt)
+describe('statement column map', () => {
+  const fx = JSON.parse(readFileSync(new URL('../../shared-fixtures/columnmap.json', import.meta.url), 'utf8'))
+  const rows = csvRows(fx.csv)
+  it('reads any layout with an explicit map', () => {
+    expect(guessMap(rows)).toBeNull()
+    const got = applyMap(rows, fx.map).map(r => ({ date: new Date(r.dateMillis + 330 * 60_000).toISOString().slice(0, 10), narration: r.narration, amountPaise: r.amountPaise, debit: r.debit, reference: r.reference }))
+    expect(got).toEqual(fx.rows)
+    expect(applyMap(rows, { ...fx.map, signed: false }).map(r => r.debit)).toEqual(fx.unsignedDebits)
+  })
+  it('still guesses bank statements', () => {
+    const csv = 'Date,Narration,Chq./Ref.No.,Withdrawal Amt.,Deposit Amt.,Closing Balance\n01/11/26,UPI-SWIGGY-527312345678,0000527312345678,486.00,,10000.00\n02/11/26,NEFT CR-ACME,N123456789,,185000.00,195000.00'
+    const g = guessMap(csvRows(csv))!
+    expect([g.header, g.debit, g.credit]).toEqual([0, 3, 4])
+    expect(parseCsv(csv).map(r => r.debit)).toEqual([true, false])
   })
 })

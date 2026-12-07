@@ -24,7 +24,7 @@ const toMillis = (d: string) => Date.parse(d + 'T12:00:00Z') - IST
 
 export function money(s: unknown): number | null {
   if (typeof s === 'number') return s ? Math.round(Math.abs(s) * 100) : null
-  const t = String(s ?? '').replace(/inr|rs\.?|₹|,|\s/gi, '').replace(/(dr|cr)$/i, '')
+  const t = String(s ?? '').replace(/inr|rs\.?|₹|,|\s|[()]/gi, '').replace(/(dr|cr)$/i, '')
   if (!t || t === '-' || !/^-?\d+(\.\d+)?$/.test(t)) return null
   const v = Math.round(Math.abs(Number(t)) * 100); return v > 0 ? v : null
 }
@@ -39,46 +39,75 @@ export function splitCsv(line: string, sep = ','): string[] {
   out.push(cur.trim()); return out
 }
 
-export function parseCsv(text: string): StmtRow[] {
+/** Splits CSV text into cells, guessing the separator (comma, semicolon or tab). */
+export function csvRows(text: string): string[][] {
   const lines = text.split(/\r?\n/).filter(l => l.trim())
   const head = lines.slice(0, 30).join('\n')
   const sep = (head.match(/;/g)?.length ?? 0) > (head.match(/,/g)?.length ?? 0) ? ';' : (head.match(/\t/g)?.length ?? 0) > (head.match(/,/g)?.length ?? 0) ? '\t' : ','
-  return parseTable(lines.map(l => splitCsv(l, sep)))
+  return lines.map(l => splitCsv(l, sep))
 }
+export const parseCsv = (text: string): StmtRow[] => parseTable(csvRows(text))
 
-export function parseTable(rows: unknown[][]): StmtRow[] {
+/**
+ * Which column holds what (0-based, -1 = not present). header = the header row (-1 = none).
+ * signed: a single amount column is negative for money out, positive for money in. Same as ColumnMap in StatementParser.kt.
+ */
+export type ColumnMap = { header: number; date: number; desc: number; debit: number; credit: number; amount: number; drcr: number; ref: number; signed: boolean }
+export const usableMap = (m: ColumnMap) => m.date >= 0 && (m.debit >= 0 || m.credit >= 0 || m.amount >= 0)
+
+/** Finds the header row and columns of a bank statement table, or null if it doesn't look like one. */
+export function guessMap(rows: unknown[][]): ColumnMap | null {
   const low = rows.map(r => r.map(c => String(c ?? '').toLowerCase().trim()))
   const hi = low.findIndex(r => r.some(c => c.includes('date')) && r.some(c => /narration|description|particular|details|remarks/.test(c)))
-  if (hi < 0) return []
+  if (hi < 0) return null
   const h = low[hi]
   const col = (re: RegExp, not?: RegExp) => h.findIndex(c => re.test(c) && !(not && not.test(c)))
   let date = col(/txn date|transaction date|tran date/); if (date < 0) date = col(/date/, /value/)
-  const desc = col(/narration|description|particular|details|remarks/)
-  const debit = col(/withdrawal|debit|dr amount|paid out/)
-  const credit = col(/deposit|credit|cr amount|paid in/)
-  const amount = col(/amount/, /balance|withdrawal|deposit|debit|credit/)
-  const drcr = h.findIndex(c => ['dr/cr', 'cr/dr', 'type', 'dr / cr'].includes(c))
-  const ref = col(/ref|chq|cheque/)
+  return {
+    header: hi, date, desc: col(/narration|description|particular|details|remarks/),
+    debit: col(/withdrawal|debit|dr amount|paid out/), credit: col(/deposit|credit|cr amount|paid in/),
+    amount: col(/amount/, /balance|withdrawal|deposit|debit|credit/),
+    drcr: h.findIndex(c => ['dr/cr', 'cr/dr', 'type', 'dr / cr'].includes(c)), ref: col(/ref|chq|cheque/), signed: false,
+  }
+}
+
+export function parseTable(rows: unknown[][]): StmtRow[] {
+  const m = guessMap(rows); return m ? applyMap(rows, m) : []
+}
+
+/** Reads the rows below the header with an explicit map (from guessMap or chosen by the owner). */
+export function applyMap(rows: unknown[][], m: ColumnMap): StmtRow[] {
+  if (!usableMap(m)) return []
   const out: StmtRow[] = []
-  for (const r of rows.slice(hi + 1)) {
+  for (const r of rows.slice(m.header + 1)) {
     const at = (i: number) => (i >= 0 && i < r.length ? r[i] : '')
-    const d = parseDate(at(date)); if (!d) continue
-    const narration = String(at(desc) ?? '').replace(/\s+/g, ' ').trim()
+    const d = parseDate(at(m.date)); if (!d) continue
+    const narration = String(at(m.desc) ?? '').replace(/\s+/g, ' ').trim() || (m.desc < 0 ? 'Imported' : '')
     if (!narration || /opening balance|closing balance/i.test(narration)) continue
-    const dr = debit >= 0 ? money(at(debit)) : null
-    const cr = credit >= 0 ? money(at(credit)) : null
+    const dr = m.debit >= 0 && m.debit !== m.amount ? money(at(m.debit)) : null
+    const cr = m.credit >= 0 && m.credit !== m.amount ? money(at(m.credit)) : null
     let paise: number | null = null; let isDebit = true
-    if (dr) { paise = dr; isDebit = true } else if (cr) { paise = cr; isDebit = false } else if (amount >= 0) {
-      const raw = String(at(amount)); paise = money(at(amount)); const flag = String(at(drcr)).toLowerCase()
-      isDebit = flag.startsWith('cr') || /cr$/i.test(raw) ? false : true
-      if (typeof at(amount) === 'number' && (at(amount) as number) > 0 && !flag) isDebit = !/cr/i.test(raw)
-      if (raw.trim().startsWith('-')) isDebit = true
+    if (dr) { paise = dr; isDebit = true } else if (cr) { paise = cr; isDebit = false } else if (m.amount >= 0) {
+      const v = at(m.amount); const raw = String(v).trim(); paise = money(v); const flag = String(at(m.drcr)).toLowerCase()
+      const negative = (typeof v === 'number' && v < 0) || raw.startsWith('-') || (raw.startsWith('(') && raw.endsWith(')'))
+      isDebit = flag.startsWith('cr') || /cr$/i.test(raw) ? false : flag.startsWith('dr') || /dr$/i.test(raw) || negative ? true : !m.signed
     }
     if (!paise) continue
-    const rf = String(at(ref) ?? '').trim()
+    const rf = String(at(m.ref) ?? '').trim()
     out.push({ dateMillis: toMillis(d), narration, amountPaise: paise, debit: isDebit, reference: rf.length >= 6 ? rf : null })
   }
   return out
+}
+
+/** All rows of the first sheet that has any (for the column-mapping wizard). */
+export async function xlsxRows(buf: ArrayBuffer): Promise<unknown[][]> {
+  const XLSX = await import('xlsx')
+  const wb = XLSX.read(buf, { type: 'array', cellDates: true })
+  for (const n of wb.SheetNames) {
+    const rows = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[n], { header: 1, raw: true, defval: '' })
+    if (rows.some(r => r.some(c => String(c ?? '').trim()))) return rows
+  }
+  return []
 }
 
 /** "UPI-SWIGGY-swiggy@icici-ICIC0000001-527312345678-Payment" -> name "SWIGGY", ref "527312345678". */

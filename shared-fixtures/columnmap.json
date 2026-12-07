@@ -1,0 +1,10 @@
+{
+  "csv": "Exported from MyWallet app\nWhen,What,Value,Notes,Ref no\n05/11/2026,Swiggy order,-486.00,dinner,UPI527312345678\n06/11/2026,Salary NOV,\"1,85,000.00\",,NEFT00001234\n07/11/2026,Refund Amazon,(120.50),,\n08/11/2026,,,,\nOpening balance,x,1,,\n",
+  "map": { "header": 1, "date": 0, "desc": 1, "debit": -1, "credit": -1, "amount": 2, "drcr": -1, "ref": 4, "signed": true },
+  "rows": [
+    { "date": "2026-11-05", "narration": "Swiggy order", "amountPaise": 48600, "debit": true, "reference": "UPI527312345678" },
+    { "date": "2026-11-06", "narration": "Salary NOV", "amountPaise": 18500000, "debit": false, "reference": "NEFT00001234" },
+    { "date": "2026-11-07", "narration": "Refund Amazon", "amountPaise": 12050, "debit": true, "reference": null }
+  ],
+  "unsignedDebits": [true, true, true]
+}
