@@ -234,7 +234,7 @@ fun EditTransactionScreen(main: MainViewModel, txnId: Long?, onTeach: (Long) -> 
         if (original == null && type == "TRANSFER") {
             Row(Modifier.horizontalScrollCompat(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf(null to "Own account", "LENT" to "Lent", "BORROWED" to "Borrowed", "PAYBACK" to "Pay back", "RECEIVED" to "Received back").forEach { (k, l) ->
-                    FilterChip(loanDir == k, { loanDir = k; loanPick = null }, label = { Text(l) })
+                    FilterChip(loanDir == k, { loanDir = k; loanPick = null; if (accountId == null || accounts.firstOrNull { it.id == accountId }?.isOwnMoney() != true) accountId = ownOnly.firstOrNull { it.kind == "BANK" }?.id }, label = { Text(l) })
                 }
             }
         }

@@ -1,5 +1,8 @@
 package com.prash.kosh.sync
 
+import com.prash.kosh.data.loans
+import com.prash.kosh.data.toEngine
+
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -43,6 +46,7 @@ class CrossPlatformTest {
         val d = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Kolkata")).format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yy"))
         repo.ingest(RawInput(CaptureSource.SMS, "VM-HDFCBK-S", "Sent Rs.250.00\nFrom HDFC Bank A/C *4821\nTo SWIGGY\nOn $d\nRef 432112345678\nNot You?", System.currentTimeMillis()))
         SyncEngine(db, FolderRemoteStore(dir), MemorySyncState("phoneA")).setup(pass)
+        assertTrue(String(File(dir, "kosh-meta.json").readBytes()).contains("\"schema\":5"))
         db.close()
     }
 
@@ -60,6 +64,24 @@ class CrossPlatformTest {
         val split = db.extras().splitsFor(listOf(web.id))
         assertEquals(2, split.size)
         assertTrue(db.budgets().all().any { it.categoryId == "food" && it.monthlyLimitPaise == 500_000L })
+        // Kosh 2.0 tables written by the web.
+        val g = db.v5().groups().single { it.name == "Goa trip" }
+        assertEquals(300_000L, com.prash.kosh.engine.Shared.balances(db.v5().entries(g.id).map { it.toEngine() }, com.prash.kosh.engine.Shared.members(g.members))["You"])
+        assertEquals(web.id, db.v5().entries(g.id).single().transactionId)
+        assertEquals("80G", db.v5().taxSections().single { it.categoryId == "shopping.clothing" }.section)
+        assertEquals(web.id, db.v5().allAttachments().single().transactionId) // the unknown "kind" column was skipped, not fatal
+        val repo = Repository(db)
+        val loan = repo.loans().single { it.person == "Ravi" }
+        assertEquals(600_000L, loan.pending) // borrowed 10,000, a linked 4,000 payment paid back
+        db.close()
+    }
+
+    @Test fun readWithRecoveryPhrase() = runBlocking {
+        assumeTrue(System.getenv("KOSH_CROSS") == "read")
+        val phrase = File(dir.parentFile, "cross-phrase.txt").readText()
+        val (db, _) = phone()
+        SyncEngine(db, FolderRemoteStore(dir), MemorySyncState("phoneC")).setupWithKey(com.prash.kosh.engine.RecoveryPhrase.toKey(phrase))
+        assertTrue(db.transactions().all().any { it.merchantName == "Web shop" })
         db.close()
     }
 }

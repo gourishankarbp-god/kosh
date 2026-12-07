@@ -34,6 +34,7 @@ data class Loan(
     val progress: Int get() = if (principal <= 0) 0 else (settled * 100 / principal).toInt().coerceIn(0, 100)
 }
 
+private val lenient = Json { ignoreUnknownKeys = true }
 private val AUTO_NOTE = Regex("^(Lent to|Borrowed from|Received back from|Paid back to) ")
 
 suspend fun Repository.loans(): List<Loan> {
@@ -118,7 +119,9 @@ suspend fun Repository.linkToLoan(txnId: Long, loanId: Long) = db.withTransactio
 
 suspend fun Repository.unlinkLoan(txnId: Long): Boolean = db.withTransaction {
     val a = db.audit().all().filter { it.transactionId == txnId && it.action == "LINKED_LOAN" }.maxByOrNull { it.at } ?: return@withTransaction false
-    val prev = a.before?.let { Json { ignoreUnknownKeys = true }.decodeFromString<TransactionEntity>(it) } ?: return@withTransaction false
+    // A link made on the web stores web ids; it can only be undone there.
+    val prev = a.before?.let { runCatching { lenient.decodeFromString<TransactionEntity>(it) }.getOrNull() } ?: return@withTransaction false
+    if (prev.accountId != null && db.accounts().get(prev.accountId) == null) return@withTransaction false
     val cur = db.transactions().get(txnId) ?: return@withTransaction false
     val restored = cur.copy(type = prev.type, direction = prev.direction, categoryId = prev.categoryId, accountId = prev.accountId,
         toAccountId = prev.toAccountId, updatedAt = System.currentTimeMillis())

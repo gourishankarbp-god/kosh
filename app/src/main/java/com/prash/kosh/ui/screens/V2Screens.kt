@@ -300,7 +300,8 @@ fun LoanLinkSection(main: MainViewModel, t: TransactionEntity, onChanged: () -> 
     SectionCard(title = "Loan") {
         if (linked != null) {
             Text("Part of the loan with ${linked!!.loanPerson()}.", fontSize = 14.sp)
-            if (canUnlink) TextButton(onClick = { scope.launch { withContext(Dispatchers.IO) { main.repo.unlinkLoan(t.id) }; Toast.makeText(ctx, "Unlinked", Toast.LENGTH_SHORT).show(); onChanged() } }) { Text("Unlink from the loan") }
+            if (canUnlink) TextButton(onClick = { scope.launch { val ok = withContext(Dispatchers.IO) { main.repo.unlinkLoan(t.id) }
+                Toast.makeText(ctx, if (ok) "Unlinked" else "This link was made in the web app — undo it there", Toast.LENGTH_LONG).show(); if (ok) onChanged() } }) { Text("Unlink from the loan") }
         } else {
             suggested?.let { s ->
                 Text(if (s.loanKind() == LoanKind.BORROWED) "Is this a repayment to ${s.loanPerson()}?" else "Is this ${s.loanPerson()} paying you back?", fontSize = 14.sp)

@@ -1,6 +1,6 @@
 # Kosh — project handover
 
-Everything a person or an AI agent needs to understand, build, run and continue Kosh — including from a different GitHub, Google or Claude account. Last updated 28 Nov 2026, at Android **1.1.0** (versionCode 9); web last changed 25 Nov 2026 (loans, debit cards).
+Everything a person or an AI agent needs to understand, build, run and continue Kosh — including from a different GitHub, Google or Claude account. Last updated 7 Dec 2026, at **Kosh 2.0.0** (Android versionCode 10, database schema 5; web 2.0.0).
 
 ---
 
@@ -13,9 +13,9 @@ Kosh (Sanskrit/Kannada for "treasury") is a **personal finance app for one perso
 | Android app (`app/`) | Kotlin, Jetpack Compose, Room + SQLCipher, WorkManager | Owner's Samsung S25 Ultra (arm64). Installed from a signed APK, not Play Store |
 | Web app (`web/`) | React 18 + TypeScript + Vite, IndexedDB, WebCrypto | https://gourishankarbp-god.github.io/kosh/ (GitHub Pages) |
 | Sync store | Encrypted files in Google Drive **appDataFolder** (`drive.appdata` scope) | Owner's Google account |
-| AI (optional) | Google Gemini REST API, owner's free AI Studio key | Called from phone and browser directly |
+| AI (optional) | On-device open model: LiteRT-LM on the phone, WebLLM (WebGPU, in a Web Worker) in the browser | Nothing is sent to any AI service; no API keys |
 
-There is **no server** of our own. Everything is free-tier: GitHub Pages (public repo), Google Cloud project without billing, Drive storage, Gemini free tier, on-device OCR.
+There is **no server** of our own. Everything is free: GitHub Pages (public repo), Google Cloud project without billing, Drive storage, on-device OCR and on-device AI models.
 
 ### Core behaviours (the "spec" as agreed with the owner)
 - Captures transactions automatically from **bank/UPI SMS** and **payment-app notifications** (GPay, PhonePe, Paytm, BHIM, CRED, Amazon Pay, bank apps); also manual entry, shared text, **screenshots (OCR)**, and **statements** (CSV on phone; CSV, Excel, PDF on web).
@@ -27,7 +27,7 @@ There is **no server** of our own. Everything is free-tier: GitHub Pages (public
 - Reports: monthly, annual (**Indian FY April–March**), category, merchant, income, cash, transfers, LIC premium history, bond instalment history; CSV/Excel/print.
 - Insights (phone): recurring expense ratio (month/year), discretionary burn rate for quick commerce (optionally food delivery), savings rate, time-of-day greeting.
 - **Rolling 12 months on devices**; older months archived to Drive and fetched on request; their totals stay (archive_index).
-- **AI agents** (Gemini, masked data): (1) read messages the rules skipped → suggestions go to Review, never auto-saved; (2) answer questions from aggregates; (3) monthly summary.
+- **AI agents** (on-device model since 2.0; rules when no model): (1) categoriser for messages the rules skipped → suggestions go to Review, never auto-saved; (2) Q&A through read-only tools; (3) subscription & anomaly auditor; monthly summary.
 - Security: never store bank passwords, UPI PINs, OTPs; only last 4 digits of account/card/policy numbers; encrypted DB on phone; end-to-end encrypted sync; audit log of every transaction change; AI only receives masked text or aggregates.
 - Battery: no polling; debounced uploads; periodic work gated on battery-not-low / charging.
 
@@ -46,6 +46,7 @@ Accounts: Union Bank, HDFC, Karnataka Bank. Credit cards: HSBC, HDFC, RBL. Real 
 | 1.0 | Google Drive sync, 12-month archive, Gemini agents, screenshot OCR, CSV import (phone), **web app**, GitHub Pages | Drive is the only sync provider; Gemini free tier with masked data; investments = LIC/insurance/bonds (+ future FD/RD), **SIP/PPF dropped**; GitHub user `gourishankarbp-god` |
 | 1.0.1 | Gemini 503 handling: retry once, then fall back through other free models | Model default `gemini-flash-latest` (alias survives renames) |
 | 1.0.2 | Correct balance / amount owed (web + phone); web Categories & rules page; privacy page for the OAuth consent screen | Adjustment is a `TRANSFER` in `transfers.adjust`, not income/expense |
+| 2.0.0 | **Kosh 2.0** (Dec 2026): privacy mode, 24-word recovery phrase, receipt scan + attachments, CSV column mapping, duplicate compare, bills calendar, runway, XIRR/CAGR (LIC/bonds/FD/RD only), shared bills, tax export, on-device AI (Gemini removed), web split into modules + shortcuts, spring motion; December updates: Loans on the phone, transfers to people + link/unlink a transaction to a loan, loan due dates, subcategory budgets, debit cards on the phone | Owner chose: whole spec; replace Gemini completely; keep mutual funds out; schema 5 adds **new tables only** so a phone still on 1.1 keeps syncing; a parallel 2.0 attempt on `main` (schema "4" with people/shared_bills) was superseded — its phone privacy commit and due-today reminder were kept |
 | 1.1.0 | **Teach Kosh a message** (phone): the owner teaches new SMS formats such as salary or OPD reimbursement from an ignored message, a transaction's source message or pasted text; new income category **Reimbursement** (`income.reimbursement`) | Phone only (owner's choice); taught matches **always go to Check** (never auto-saved), whatever the thresholds; OPD/medical reimbursements count as income, not as a refund against medical spend |
 
 ---
@@ -69,7 +70,7 @@ kosh/
 │       ├── main/java/com/prash/kosh/
 │       │   ├── KoshApp.kt               Manual DI container (db, repo, settings, backup, sync, ai), schedules workers
 │       │   ├── MainActivity.kt          App lock (BiometricPrompt), Compose NavHost with every route, sync-on-open
-│       │   ├── ai/AiAgents.kt           Masker, Gemini client (retry/fallback), unknown-message reader, Q&A, monthly summary
+│       │   ├── ai/AiAgents.kt           On-device AI: LiteRtProvider (LiteRT-LM), read-only AiTools, Q&A, categoriser, auditor, summary
 │       │   ├── backup/Backup.kt         Encrypted full backup file ("KOSH" v1, PBKDF2 210k + AES-GCM), daily BackupWorker
 │       │   ├── capture/Capture.kt       SmsReceiver, PaymentNotificationListener, SmsInboxImporter, ShareReceiverActivity, ScreenshotReader (ML Kit)
 │       │   ├── data/
@@ -113,7 +114,9 @@ kosh/
     │   ├── logic.ts             Money, dates (IST), totals, balances, budgets, due dates, import classifier
     │   ├── statement.ts         CSV/Excel(SheetJS)/PDF(pdf.js) statement readers
     │   ├── importer.ts          Statement import with SMS merge; screenshot OCR (tesseract.js)
-    │   ├── ai.ts                Masker, Gemini (retry/fallback), context, ask, summary, unknown messages
+    │   ├── ai.ts, ai.worker.ts  On-device AI (WebLLM in a worker), read-only tools, Q&A, categoriser, auditor
+    │   ├── v2.ts                2.0 rules: XIRR/CAGR, runway, tax, shared bills, sub-budgets, loan link/due dates, calendar
+    │   ├── pages/*.tsx          Feature modules (Home, Money, Plan, Invest, Insights, Cloud, More, Shared, editor, ui)
     │   ├── app.tsx              Shell, routes (hash), sync controller
     │   ├── pages.tsx            All pages
     │   ├── demo.ts              Sample data for ?demo
@@ -192,7 +195,9 @@ Money is always **paise as Long/integer**. Dates are epoch millis; calendar logi
 
 **Loans and debit cards (web feature, stored in existing tables so the phone syncs them unchanged).** A loan is a `WALLET` account named `Lent · <person>` / `Borrowed · <person>` with `bank = 'Lent'|'Borrowed'`; lending, receiving back and paying back are `TRANSFER`s (category `transfers.people`) between the user's account and that loan account; "closing" a loan sets `archived = 1`. A debit card is a `WALLET` account with `bank = 'debit:<uid of the linked bank account>'` that never holds money — the web editor rewrites `accountId` to the linked bank account on save. The phone currently shows loans/cards as plain wallets (it counts loan balances in its wallet total) and has no UI for them; native phone screens would need a schema-free port of `web/src/loans.ts` plus `isLoanAcct` / `isDebitCard` filters in its account lists and totals.
 
-Migrations: V1→V2 (plans), V2→V3 (accounts/cash/splits/sync tables), V3→V4 (`taught_patterns`, `income.reimbursement` category). `MigrationTest` checks 1→2→3→4 with real schema JSON. V4 changed no synced table, so `web/src/schema.ts` was not regenerated (the new category reaches the web as a normal synced `categories` row). To change the schema: add entity changes, bump version, write `V4_TO_V5`, export schema 5.json, extend `MigrationTest`, **regenerate `web/src/schema.ts`** (see §7), and keep `SYNCED_TABLES` / web `TABLE_ORDER` / `REFS` in sync.
+**Schema 5 (Kosh 2.0) — new synced tables only.** `shared_groups` (name, members `|`-separated with "You", archived, createdAt), `shared_entries` (groupId→shared_groups, dateMillis, description, paidBy, amountPaise, shares JSON {member: paise}, isSettlement, settleTo, transactionId→transactions, createdAt), `category_tax` (categoryId key, section: 80C/80D/80E/80G/80TTA/24B/HRA or "" = not deductible; built-in suggestions in code `DEFAULT_TAX`/`Tax.DEFAULTS`), `attachments` (transactionId→transactions, name, mime, sizeBytes, fileKey; bytes are `doc-<fileKey>.kosh` in Drive like policy documents). Existing tables were not changed on purpose: a phone on 1.1 skips unknown tables but would fail on unknown columns. The phone now also **skips columns it does not have** when applying sync records (`SyncEngine.columnsOf`). A 2.0 phone writes `"schema": 5` into `kosh-meta.json`; until the web sees that, it re-sends the v5 records weekly (`LocalDb.keepV5Alive`) so a 1.1 phone's snapshots cannot tidy them away. Loan due dates are ONE_TIME `recurring_rules` with `accountId` = the loan account (1.1 phones already remind about them). Linking a transaction to a loan rewrites it as a `transfers.people` TRANSFER and writes an audit row `LINKED_LOAN` holding the old row; unlink restores it (only on the same kind of device, since the stored ids are local).
+
+Migrations: V1→V2 (plans), V2→V3 (accounts/cash/splits/sync tables), V3→V4 (`taught_patterns`, `income.reimbursement` category), V4→V5 (the four 2.0 tables). `MigrationTest` checks 1→2→3→4 with real schema JSON. V4 changed no synced table, so `web/src/schema.ts` was not regenerated (the new category reaches the web as a normal synced `categories` row). To change the schema: add entity changes, bump version, write `V4_TO_V5`, export schema 5.json, extend `MigrationTest`, **regenerate `web/src/schema.ts`** (see §7), and keep `SYNCED_TABLES` / web `TABLE_ORDER` / `REFS` in sync.
 
 ---
 
@@ -250,7 +255,7 @@ Web: push 20 s after last edit (only with a live token); pull every 10 min only 
 ## 7. Keeping phone and web consistent (checklist for changes)
 
 1. Schema change → bump Room version + migration + `MigrationTest` → regenerate `web/src/schema.ts` from `app/schemas/com.prash.kosh.data.AppDatabase/<n>.json` (the generator logic: list columns per table in `TABLE_ORDER`, skip integer `id` keys, keep text keys; mark NOT NULL and defaults). Update `REFS` on both sides if a new reference column appears.
-2. Business rules duplicated in both clients: balances (`balanceOf`), counted = POSTED, expense lines with splits, budget rollover, FY = Apr–Mar, transfer categories (`transfers.cash`, `transfers.cashdep`, `transfers.ccbill`, `transfers.self`, `transfers.adjust`), import classification, Gemini masking. Change both and their tests.
+2. Business rules duplicated in both clients: balances (`balanceOf`), counted = POSTED, expense lines with splits, budget rollover, FY = Apr–Mar, transfer categories (`transfers.cash`, `transfers.cashdep`, `transfers.ccbill`, `transfers.self`, `transfers.adjust`), import classification, AI masking/tools/agents (ai.ts ↔ AiAgents.kt), 2.0 rules (v2.ts ↔ V2Ops.kt/LoanOps.kt/engine). Change both and their tests.
 3. Run `scripts/cross-test.sh` after any sync-format change.
 4. Web base path `/kosh/` must equal the repo name; OAuth Web client origin must equal the Pages origin.
 
@@ -269,14 +274,13 @@ Web import uses `statement.ts` (+ SheetJS for Excel, pdf.js for PDF with table d
 
 ---
 
-## 9. AI agents
+## 9. AI agents (on-device since 2.0)
 
-- Client: `Gemini` (Kotlin) / `gemini()` (TS). REST `v1beta/models/<model>:generateContent` with header `x-goog-api-key`. Default model `gemini-flash-latest`; on 500/503 retry once after 2 s, then fall back to `gemini-2.5-flash`, `gemini-flash-lite-latest`, `gemini-2.5-flash-lite`; 400/403 = bad key; 429 = free limit.
-- Key storage: phone — Keystore-wrapped in prefs `kosh_ai`; web — `localStorage['kosh.geminiKey']` (warned on shared computers).
-- Masker removes emails, UPI IDs, phone numbers, IFSC, PAN, OTP/PIN/password phrases, and long digit runs (keeps last 2 digits). 1,200-char cap.
-- Agents: `readUnknown` (ignored messages with an amount, excluding OTP/promo/collect/failed) → JSON suggestions → **validated** (amount must literally appear in the message; type/category/date checked; confidence capped at 79) → saved as `NEEDS_REVIEW`; `ask` (aggregate context only: monthly totals, top categories, top merchants for 3 months, budgets, investment kinds); `monthlySummary` (AI if key, else local text) stored in `summaries`.
-
----
+- **No cloud AI.** Gemini and API keys were removed. Phone: `ai/AiAgents.kt` — `LiteRtProvider` (Google AI Edge LiteRT-LM 0.18.0) downloads a `.litertlm` model over Wi-Fi to `filesDir/models/` (default Qwen 2.5 1.5B q8, Apache-2.0, ~1.6 GB from Hugging Face `litert-community`; own URL allowed), creates/uses/closes the Engine and each Conversation on one dedicated thread, closing each exactly once; GPU first, CPU fallback. Web: `web/src/ai.ts` + `ai.worker.ts` — WebLLM (`@mlc-ai/web-llm`) in a Web Worker on WebGPU, models Qwen 2.5 1.5B/0.5B or Llama 3.2 1B (q4f16) cached by the browser; without WebGPU an "unsupported" note shows.
+- States on both: NotDownloaded, Downloading(progress), Initializing, Ready, Unsupported, Error.
+- **Read-only tools** (same names/shapes both sides): `getSpendingByCategory(startDate,endDate)`, `getAccountBalances()`, `searchTransactions(query, limit≤20)`, `getUpcomingBills(daysAhead)`, `getPortfolioSummary()`. The model replies with `{"tool":…,"args":…}` or `{"answer":…}`; max 5 steps.
+- **Agents**: (1) Insights Q&A (tool loop; without a model, `ruleAnswer` recognises common questions and answers from the same tools); (2) Smart categoriser for skipped/low-confidence messages — strict JSON `{"merchant","category","confidence"}`, unknown categories refused, confidence capped at 79, amount/direction always from the message text, results go to Review; (3) Subscription & anomaly auditor — deterministic double-charge / price-hike / category-spike scan, optionally summarised by the model. Monthly summary uses the model if running, else local facts. Masker still applied to text.
+- Kotlin needs `-Xskip-metadata-version-check` because LiteRT-LM is built with a newer Kotlin.
 
 ## 10. External accounts and configuration (current owner)
 
@@ -287,7 +291,7 @@ Web import uses `statement.ts` (+ SheetJS for Excel, pdf.js for PDF with table d
 | Google Cloud project | "Kosh" in the owner's account; Drive API enabled; Google Auth Platform: External, **In production**, scope `…/auth/drive.appdata`; Branding home page + privacy link above; authorised domain `gourishankarbp-god.github.io` |
 | OAuth Android client | package `com.prash.kosh` + SHA-1 above (no ID needed in code) |
 | OAuth Web client | origin `https://gourishankarbp-god.github.io`; its Client ID is pasted in web Settings (stored in `localStorage['kosh.clientId']`; can also be baked in via env `VITE_GOOGLE_CLIENT_ID`) |
-| Gemini | free key from aistudio.google.com, pasted per device |
+| AI models | downloaded on each device from Hugging Face (no account or key) |
 | Sync passphrase | known only to the owner; unrecoverable |
 | Instruction manual / setup guide | Claude Docs artifacts in the owner's Claude account (copies of the content live in this file) |
 
@@ -318,7 +322,10 @@ Everything needed is in this repo. Start with: build + tests (§4), read §5–�
 
 ## 12. Known limitations and ideas (backlog)
 
-- Web app has no passcode lock (phone has biometric lock). Recommend: lock screen deriving a key from a PIN to encrypt IndexedDB.
+- Web app has no passcode lock (phone has biometric lock with relock delay and hide-in-recents). Recommend: lock screen deriving a key from a PIN to encrypt IndexedDB.
+- Mutual funds, NAV refresh and capital gains are deliberately not tracked (owner's choice); XIRR/CAGR cover LIC, insurance, bonds and FD/RD against the maturity amount entered.
+- Shared bills do not create bank transactions; record your own payment as usual (or link via `transactionId` later).
+- The phone needs its signing key (`keystore/`) to build an APK that installs over the previous version.
 - No conflict UI: last-writer-wins per whole record (a field edited on both devices keeps only the newest record).
 - Investments auto-linking from SMS exists only on the phone; web statement import categorises LIC/bond payments but does not create `investment_entries`.
 - Web screenshot OCR downloads Tesseract data (~10 MB) from jsDelivr on first use; Content-Security-Policy in `index.html` allows `cdn.jsdelivr.net` and `tessdata.projectnaptha.com`.
@@ -334,6 +341,9 @@ Everything needed is in this repo. Start with: build + tests (§4), read §5–�
 
 | Suite | Covers |
 | --- | --- |
+| `V2EngineTest`, `V2DataTest` | 2.0: XIRR/CAGR, shared bills, tax sections, recovery phrase (BIP-39), receipt text, CSV column mapping, privacy mask; loans/link/unlink/due dates, debit cards, subcategory budgets, runway, tax CSV, attachments |
+| `AiAgentsTest` | On-device agents with a fake model: tool loop, rule fallback, read-only capped tools, strict categoriser → Review, auditor, local summary |
+| web `test/web.test.ts` (2.0 blocks) | Same 2.0 rules on the web + v5 keep-alive, recovery-phrase join, mocked AI tool loop; `test/cross.test.ts` adds v5 tables, a loan link, an unknown column and recovery-phrase join to the phone↔web round trip |
 | `TaughtTest`, `TeachTest` | Taught formats: matching, sender/word rules, amount choice, OTP still ignored, always Check; re-reading skipped messages, updating the source transaction, forgetting |
 | `RecognitionEngineTest`, `RealSamplesTest`, `RealSamplesNov19Test` | Parsing templates and real bank SMS of the owner's banks; filters; categories; confidence |
 | `DuplicateDetectorTest` | Merge / suspected duplicate rules |

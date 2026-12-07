@@ -201,7 +201,9 @@ export function linkToLoan(db: LocalDb, txnUid: string, loanUid: string): void {
 export function unlinkLoan(db: LocalDb, txnUid: string): boolean {
   const a = db.rows('audit_log').filter(r => r.transactionId === txnUid && r.action === 'LINKED_LOAN').sort((x, y) => y.at - x.at)[0]
   if (!a?.before) return false
-  const prev = JSON.parse(a.before)
+  let prev: any; try { prev = JSON.parse(a.before) } catch { return false }
+  // A link made on the phone stores phone ids; it can only be undone there.
+  if (prev.accountId && !db.get('accounts', String(prev.accountId))) return false
   db.put('transactions', { type: prev.type, direction: prev.direction, categoryId: prev.categoryId, accountId: prev.accountId, toAccountId: prev.toAccountId ?? null, note: prev.note ?? null, updatedAt: Date.now() }, txnUid)
   db.put('audit_log', { transactionId: txnUid, at: Date.now(), action: 'UNLINKED_LOAN', before: null, after: null })
   return true

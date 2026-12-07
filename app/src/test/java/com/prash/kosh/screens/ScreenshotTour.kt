@@ -34,6 +34,9 @@ import com.prash.kosh.engine.CaptureSource
 import com.prash.kosh.engine.RawInput
 import com.prash.kosh.ui.theme.KoshTheme
 import kotlinx.coroutines.runBlocking
+import com.prash.kosh.data.createLoan
+import com.prash.kosh.data.loanMove
+import com.prash.kosh.data.setLoanDue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -205,7 +208,7 @@ class ScreenshotTour {
         listOf(
             "Capture & import" to "07-capture", "Accounts" to "08-accounts", "Categories" to "09-categories",
             "Merchant rules" to "10-merchant-rules", "Keyword rules" to "11-keyword-rules", "Ignored messages" to "12-ignored",
-            "Backup & restore" to "13-backup", "App lock" to "14-app-lock",
+            "Backup & restore" to "13-backup", "Privacy & security" to "14-app-lock",
         ).forEach { (entry, file) ->
             scrollTap(entry); compose.waitForIdle(); Thread.sleep(400); shot(file); back()
         }
@@ -228,6 +231,24 @@ class ScreenshotTour {
         show { com.prash.kosh.ui.screens.SyncScreen(main, noop) {} }; waitText("Connect Google Drive"); shot("32-sync")
         show { com.prash.kosh.ui.screens.AssistantScreen(main, noop) }; waitText("Ask about your money"); shot("33-assistant")
         show { androidx.compose.foundation.lazy.LazyColumn { item { com.prash.kosh.ui.screens.ImportExtrasSection() } } }; waitText("Choose screenshot"); shot("34-import-extras")
+        // Kosh 2.0 screens.
+        kotlinx.coroutines.runBlocking {
+            val repo = app.repo
+            val bank = app.db.accounts().all().first { it.kind == "BANK" }.id
+            val ravi = repo.createLoan(com.prash.kosh.data.LoanKind.BORROWED, "Ravi", 1_200_000, System.currentTimeMillis() - 20 * 86_400_000L, bank, "Car service")
+            repo.loanMove(ravi, com.prash.kosh.data.LoanStep.REPAYMENT, 400_000, System.currentTimeMillis(), bank)
+            repo.setLoanDue(ravi, java.time.LocalDate.now(ist).plusDays(12), 800_000)
+            repo.createLoan(com.prash.kosh.data.LoanKind.LENT, "Anil", 450_000, System.currentTimeMillis() - 40 * 86_400_000L, bank, null)
+            val g = app.db.v5().upsertGroup(com.prash.kosh.data.SharedGroupEntity(name = "Goa trip", members = "You|Ravi|Anil", createdAt = System.currentTimeMillis()))
+            app.db.v5().upsertEntry(com.prash.kosh.data.SharedEntryEntity(groupId = g, dateMillis = System.currentTimeMillis(), description = "Hotel", paidBy = "You", amountPaise = 900_000,
+                shares = com.prash.kosh.engine.Shared.sharesJson(com.prash.kosh.engine.Shared.equalShares(listOf("You", "Ravi", "Anil"), 900_000)), createdAt = System.currentTimeMillis()))
+            repo.saveBudget("food.delivery", 300000, false, java.time.YearMonth.now(ist))
+        }
+        show { com.prash.kosh.ui.screens.LoansScreen(main, noop) {} }; waitText("Net position"); shot("40-loans")
+        show { com.prash.kosh.ui.screens.SharedGroupsScreen(main, noop) {} }; waitText("Goa trip"); shot("41-shared-groups")
+        show { com.prash.kosh.ui.screens.TaxExportScreen(main, noop) }; waitText("By section"); shot("42-tax")
+        show { com.prash.kosh.ui.screens.BudgetsScreen(main, noop) }; waitText("This month"); shot("43-sub-budgets")
+        show { com.prash.kosh.ui.screens.EditTransactionScreen(main, null) {} }; waitText("Add transaction"); tap("Transfer"); waitText("Pay back"); tap("Pay back"); shot("44-transfer-payback")
         show { com.prash.kosh.ui.screens.GoalsScreen(main, noop) }; waitText("Emergency fund"); shot("21-goals")
         show { com.prash.kosh.ui.screens.InsightsScreen(main, noop) }; waitText("Recurring expense ratio"); shot("22-insights-month")
         tap("Financial year"); waitText(com.prash.kosh.engine.Metrics.fyLabel(com.prash.kosh.engine.Metrics.fyStartYear(java.time.LocalDate.now(ist)))); shot("23-insights-year")

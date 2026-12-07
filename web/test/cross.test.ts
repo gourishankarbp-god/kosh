@@ -27,6 +27,22 @@ describe.runIf(process.env.KOSH_CROSS === 'web')('phone <-> web', () => {
     db.put('transaction_splits', { transactionId: id, categoryId: 'shopping.clothing', amountPaise: 1000000 })
     db.put('transaction_splits', { transactionId: id, categoryId: 'food.restaurants', amountPaise: 234500 })
     db.put('budgets', { categoryId: 'food', monthlyLimitPaise: 500000, rollover: 0, startMonth: '2026-01' })
-    expect(await db.push(store)).toBe(5)
+    // Kosh 2.0: the phone wrote schema 5; the web's shared bills, tax sections, attachments and a loan reach it.
+    await db.readSchema(store); expect(db.state.remoteSchema).toBe(5)
+    const g = db.put('shared_groups', { name: 'Goa trip', members: 'You|Ravi', archived: 0, createdAt: Date.now() })
+    db.put('shared_entries', { groupId: g, dateMillis: Date.now(), description: 'Hotel', paidBy: 'You', amountPaise: 600000, shares: JSON.stringify({ You: 300000, Ravi: 300000 }), isSettlement: 0, settleTo: null, transactionId: id, createdAt: Date.now() })
+    db.put('category_tax', { categoryId: 'shopping.clothing', section: '80G' })
+    db.put('attachments', { transactionId: id, name: 'bill.jpg', mime: 'image/jpeg', sizeBytes: 3, fileKey: 'att-cross', addedAt: Date.now(), kind: 'RECEIPT' }) // "kind": a column only another build has
+    await db.uploadDocument(store, 'att-cross', new Uint8Array([1, 2, 3]))
+    const { createLoan } = await import('../src/loans'); const { linkToLoan } = await import('../src/v2')
+    const loan = createLoan(db, 'BORROWED', 'Ravi', { amountPaise: 1000000, dateMillis: Date.now(), accountId: acct.uid, method: 'UPI', note: null })
+    const pay = db.put('transactions', { type: 'EXPENSE', direction: 'DEBIT', status: 'POSTED', amountPaise: 400000, dateMillis: Date.now(), accountId: acct.uid, merchantName: 'RAVI', categoryId: 'other', method: 'UPI', sources: 'SMS', confidence: 100, createdAt: Date.now(), updatedAt: Date.now() })
+    linkToLoan(db, pay, loan)
+    expect(await db.push(store)).toBeGreaterThanOrEqual(12)
+    // The recovery phrase opens the same space.
+    const phrase = await db.recoveryPhrase(store, 'cross platform passphrase')
+    fs.writeFileSync(path.join(dir, '..', 'cross-phrase.txt'), phrase)
+    const other = await LocalDb.open(new MemoryPersist()); await other.connectWithPhrase(store, phrase)
+    expect(other.rows('transactions').some(x => x.merchantName === 'Web shop')).toBe(true)
   })
 })
