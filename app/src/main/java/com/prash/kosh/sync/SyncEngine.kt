@@ -452,9 +452,11 @@ class SyncEngine(
             val splits = db.extras().splitsFor(ids)
             val raws = db.rawMessages().forTxns(ids)
             val audits = db.audit().forTxns(ids)
+            val attachments = db.extras().attachmentsFor(ids)
             val records = buildJsonArray {
                 for ((tbl, rows) in listOf("transactions" to ids.map { it.toString() }, "transaction_splits" to splits.map { it.id.toString() },
-                    "raw_messages" to raws.map { it.id.toString() }, "audit_log" to audits.map { it.id.toString() })) {
+                    "raw_messages" to raws.map { it.id.toString() }, "audit_log" to audits.map { it.id.toString() },
+                    "attachments" to attachments.map { it.id.toString() })) {
                     for (lk in rows) {
                         val row = readRow(tbl, lk) ?: continue
                         val uid = uidFor(tbl, lk, row)
@@ -505,6 +507,7 @@ class SyncEngine(
         try {
             val distinct = ids.distinct()
             db.extras().deleteSplitsFor(distinct); db.rawMessages().deleteForTxns(distinct); db.audit().deleteForTxns(distinct)
+            db.extras().deleteAttachmentsFor(distinct) // the photos stay in Drive (doc-<fileKey>.kosh) with the archived month
             db.transactions().deleteIds(distinct)
         } finally { db.sync().setSuppress(wasSuppressed) }
     }

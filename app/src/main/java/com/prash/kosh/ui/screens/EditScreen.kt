@@ -116,6 +116,7 @@ fun EditTransactionScreen(main: MainViewModel, txnId: Long?, onDone: () -> Unit)
     var showDate by remember { mutableStateOf(false) }
     var showAcct by remember { mutableStateOf(false) }
     var learnPrompt by remember { mutableStateOf<TransactionEntity?>(null) }
+    val pendingFiles = remember { androidx.compose.runtime.mutableStateListOf<android.net.Uri>() }
 
     LaunchedEffect(txnId) {
         if (txnId != null) repo.db.transactions().get(txnId)?.let { t ->
@@ -123,6 +124,12 @@ fun EditTransactionScreen(main: MainViewModel, txnId: Long?, onDone: () -> Unit)
             amount = BigDecimal(t.amountPaise).movePointLeft(2).stripTrailingZeros().toPlainString()
             type = t.type; merchant = t.merchantName.orEmpty(); categoryId = t.categoryId
             accountId = t.accountId; toAccountId = t.toAccountId; dateMillis = t.dateMillis; note = t.note.orEmpty()
+        }
+        if (txnId == null) com.prash.kosh.data.ReceiptDraft.take()?.let { d ->
+            // Read from a receipt photo on the Capture screen: the owner checks these before saving.
+            d.totalPaise?.let { amount = BigDecimal(it).movePointLeft(2).stripTrailingZeros().toPlainString() }
+            d.merchant?.let { merchant = it }; d.dateMillis?.let { dateMillis = it }
+            note = "From receipt"; pendingFiles += d.uri
         }
         loaded = true
     }
@@ -149,7 +156,8 @@ fun EditTransactionScreen(main: MainViewModel, txnId: Long?, onDone: () -> Unit)
         val t = build()
         if (t == null) { Toast.makeText(ctx, "Enter an amount above zero", Toast.LENGTH_SHORT).show(); return }
         scope.launch {
-            if (original == null) repo.addManual(t) else repo.saveEdit(t)
+            val id = if (original == null) repo.addManual(t) else { repo.saveEdit(t); t.id }
+            pendingFiles.forEach { u -> if (!com.prash.kosh.data.Documents.attachToTransaction(ctx, repo, id, u)) Toast.makeText(ctx, "A file over 10 MB was not attached", Toast.LENGTH_SHORT).show() }
             val categoryChanged = original != null && original!!.categoryId != t.categoryId
             val newWithCategory = original == null && t.categoryId != defaultCategory(t.type)
             if (t.merchantKey != null && t.categoryId != null && (categoryChanged || newWithCategory)) learnPrompt = t else onDone()
@@ -192,6 +200,7 @@ fun EditTransactionScreen(main: MainViewModel, txnId: Long?, onDone: () -> Unit)
                 fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         OutlinedTextField(note, { note = it }, Modifier.fillMaxWidth(), label = { Text("Note") })
+        AttachmentsSection(main, original?.id, pendingFiles)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = ::save) { Text("Save") }
             if (original != null && original!!.status != TxnStatus.REJECTED.name) OutlinedButton(onClick = {
@@ -394,3 +403,35 @@ private fun SplitSection(main: MainViewModel, t: TransactionEntity) {
 }
 
 private fun paiseText2(p: Long): String = BigDecimal(p).movePointLeft(2).stripTrailingZeros().toPlainString()
+
+/** Receipts and files of a transaction; [pending] are added when it is saved. */
+@Composable
+private fun AttachmentsSection(main: MainViewModel, txnId: Long?, pending: MutableList<android.net.Uri>) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val saved by remember(txnId) { if (txnId == null) kotlinx.coroutines.flow.flowOf(emptyList()) else main.repo.db.extras().observeAttachments(txnId) }
+        .collectAsState(initial = emptyList())
+    var camera by remember { mutableStateOf<android.net.Uri?>(null) }
+    val pick = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetContent()) { u -> u?.let { pending += it } }
+    val shoot = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.TakePicture()) { ok -> if (ok) camera?.let { pending += it } }
+    SectionCard(title = "Receipts & files") {
+        saved.forEach { a ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("📎 ${a.name} · ${maxOf(1, a.sizeBytes / 1024)} KB", Modifier.weight(1f).clickable { com.prash.kosh.data.Documents.open(ctx, a) }, fontSize = 13.sp)
+                TextButton(onClick = { scope.launch { com.prash.kosh.data.Documents.delete(ctx, main.repo, a) } }) { Text("Remove") }
+            }
+        }
+        pending.toList().forEach { u ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("📎 New photo/file — added when you save", Modifier.weight(1f), fontSize = 13.sp)
+                TextButton(onClick = { pending.remove(u) }) { Text("Remove") }
+            }
+        }
+        if (saved.isEmpty() && pending.isEmpty()) Text("Keep a photo of the bill or receipt with this transaction. Synced encrypted to your Drive.", fontSize = 12.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { val u = com.prash.kosh.data.Documents.cameraUri(ctx); camera = u; shoot.launch(u) }) { Text("Take photo") }
+            OutlinedButton(onClick = { pick.launch("*/*") }) { Text("Choose file") }
+        }
+    }
+}

@@ -102,7 +102,58 @@ class UiSmokeTest {
     }
 
     @Test fun captureScreenRenders() {
-        compose.setContent { KoshTheme { CaptureScreen {} } }
+        compose.setContent { KoshTheme { CaptureScreen(onBack = {}) } }
         compose.onNodeWithText("Allow SMS access").assertIsDisplayed()
+    }
+
+    @Test fun captureOffersReceiptPhoto() {
+        compose.setContent { KoshTheme { CaptureScreen(onBack = {}) } }
+        compose.onAllNodesWithText("Photo of a shop receipt").fetchSemanticsNodes().let { assertTrue(it.isNotEmpty()) }
+    }
+
+    @Test fun sharedExpensesShowBalancesAndSettleUp() {
+        runBlocking {
+            val dao = repo.db.shared(); val now = System.currentTimeMillis()
+            val ravi = dao.upsertPerson(com.prash.kosh.data.PersonEntity(name = "Ravi", createdAt = now))
+            val bill = dao.insertBill(com.prash.kosh.data.SharedBillEntity(title = "Goa villa", dateMillis = now, totalPaise = 300000, createdAt = now))
+            dao.insertShares(listOf(com.prash.kosh.data.SharedShareEntity(billId = bill, personId = null, sharePaise = 150000),
+                com.prash.kosh.data.SharedShareEntity(billId = bill, personId = ravi, sharePaise = 150000)))
+        }
+        compose.setContent { KoshTheme { com.prash.kosh.ui.screens.SharedScreen(main) {} } }
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Others owe you ₹1,500.00").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Ravi → You: ₹1,500.00").assertExists()
+    }
+
+    @Test fun runwayAndCalendarRender() {
+        runBlocking {
+            val today = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Kolkata"))
+            repo.db.recurring().upsert(com.prash.kosh.data.RecurringRuleEntity(name = "Rent", type = "EXPENSE", amountPaise = 4200000, categoryId = "other",
+                frequency = "MONTHLY", startDate = today.toString(), nextDueDate = today.toString()))
+        }
+        compose.setContent { KoshTheme { com.prash.kosh.ui.screens.RunwayScreen(main) {} } }
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Projected balance").fetchSemanticsNodes().isNotEmpty() }
+        assertTrue(compose.onAllNodesWithText("Today").fetchSemanticsNodes().isNotEmpty())
+    }
+
+    @Test fun upcomingShowsBillsCalendar() {
+        compose.setContent { KoshTheme { com.prash.kosh.ui.screens.UpcomingScreen(main) {} } }
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Bills & EMI calendar").fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test fun duplicateCompareMerges() {
+        val dupId = runBlocking {
+            // Only the duplicate waits in Review, so its card is on screen.
+            repo.db.transactions().all().filter { it.status != "POSTED" }.forEach { repo.setStatus(it.id, com.prash.kosh.engine.TxnStatus.REJECTED) }
+            val orig = repo.db.transactions().all().first { it.merchantKey == "swiggy" }
+            repo.db.transactions().insert(orig.copy(id = 0, status = "SUSPECTED_DUPLICATE", sources = "NOTIFICATION", linkedTxnId = orig.id, note = "dinner"))
+        }
+        compose.setContent { KoshTheme { ReviewScreen(main) {} } }
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Compare").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Compare").performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Same payment — merge").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Same payment — merge").performClick()
+        compose.waitUntil(5_000) { runBlocking { repo.db.transactions().get(dupId)?.status == "REJECTED" } }
+        val orig = runBlocking { repo.db.transactions().all().first { it.merchantKey == "swiggy" && it.status == "POSTED" } }
+        assertTrue(orig.note == "dinner" && "NOTIFICATION" in orig.sources)
     }
 }

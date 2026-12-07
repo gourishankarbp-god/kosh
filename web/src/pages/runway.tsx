@@ -23,7 +23,7 @@ export function Runway() {
     </div>
     <Card title="Projected spendable money, next 12 months">
       <RunwayChart daily={f.daily} start={t} />
-      <p className={f.runsOutOn ? 'err' : 'muted'}>{f.runsOutOn ? `At this pace the money runs out around ${fmtDay(fromIstDate(f.runsOutOn))}.` : `Lowest point: ${money(f.lowestPaise, { paise: false })} on ${fmtDay(fromIstDate(f.lowestOn))}.`}</p>
+      <p className={f.runsOutOn ? 'err' : 'muted'}>{f.startPaise < 0 ? 'Card dues are already more than your bank, wallet and cash balances.' : f.runsOutOn ? `At this pace the money runs out around ${fmtDay(fromIstDate(f.runsOutOn))}.` : `Lowest point: ${money(f.lowestPaise, { paise: false })} on ${fmtDay(fromIstDate(f.lowestOn))}.`}</p>
     </Card>
     <Card title="Included recurring money">{!flows.length ? <Empty>No recurring payments or incomes yet — add salary, rent and EMIs under Plan › Recurring & due for a better forecast.</Empty> :
       <table className="tbl"><tbody>{flows.map(x => <tr key={x.key}><td>{x.name}</td><td>{x.frequency.toLowerCase().replace('_', '-')}</td><td>next {fmtDay(fromIstDate(x.nextDue))}</td><td className={'r amt ' + (x.income ? 'INCOME' : 'EXPENSE')}>{x.income ? '+' : '−'}{money(x.amountPaise, { paise: false })}</td></tr>)}</tbody></table>}</Card>

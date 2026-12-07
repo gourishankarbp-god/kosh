@@ -124,7 +124,7 @@ fun MoreScreen(onOpen: (String) -> Unit) {
 /* ------------------------------------------------------------------ capture */
 
 @Composable
-fun CaptureScreen(onBack: () -> Unit) {
+fun CaptureScreen(onBack: () -> Unit, onOpen: (String) -> Unit = {}) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val lifecycle = LocalLifecycleOwner.current
@@ -179,7 +179,7 @@ fun CaptureScreen(onBack: () -> Unit) {
                 }
             }
         }
-        item { com.prash.kosh.ui.screens.ImportExtrasSection() }
+        item { com.prash.kosh.ui.screens.ImportExtrasSection(onOpen) }
         if (!smsGranted || !notifEnabled) item {
             SectionCard(title = "If a permission is greyed out") {
                 Text("Android 15 and later blocks SMS and notification access for apps installed from an APK until you allow it once: " +

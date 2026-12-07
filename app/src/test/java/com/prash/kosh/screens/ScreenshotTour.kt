@@ -1,5 +1,6 @@
 package com.prash.kosh
 
+import com.prash.kosh.data.saveSharedBill
 import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
@@ -205,7 +206,7 @@ class ScreenshotTour {
         listOf(
             "Capture & import" to "07-capture", "Accounts" to "08-accounts", "Categories" to "09-categories",
             "Merchant rules" to "10-merchant-rules", "Keyword rules" to "11-keyword-rules", "Ignored messages" to "12-ignored",
-            "Backup & restore" to "13-backup", "App lock" to "14-app-lock",
+            "Backup & restore" to "13-backup", "Privacy & security" to "14-app-lock",
         ).forEach { (entry, file) ->
             scrollTap(entry); compose.waitForIdle(); Thread.sleep(400); shot(file); back()
         }
@@ -231,6 +232,19 @@ class ScreenshotTour {
         show { com.prash.kosh.ui.screens.GoalsScreen(main, noop) }; waitText("Emergency fund"); shot("21-goals")
         show { com.prash.kosh.ui.screens.InsightsScreen(main, noop) }; waitText("Recurring expense ratio"); shot("22-insights-month")
         tap("Financial year"); waitText(com.prash.kosh.engine.Metrics.fyLabel(com.prash.kosh.engine.Metrics.fyStartYear(java.time.LocalDate.now(ist)))); shot("23-insights-year")
+        // 1.1 planning screens.
+        kotlinx.coroutines.runBlocking {
+            val dao = app.db.shared(); val t = System.currentTimeMillis()
+            val ravi = dao.upsertPerson(com.prash.kosh.data.PersonEntity(name = "Ravi", createdAt = t))
+            val meera = dao.upsertPerson(com.prash.kosh.data.PersonEntity(name = "Meera", createdAt = t))
+            app.repo.saveSharedBill(com.prash.kosh.data.SharedBillEntity(title = "Goa villa", groupName = "Goa trip", dateMillis = t - 9 * 86_400_000L, totalPaise = 2_700_000, createdAt = t),
+                listOf<Long?>(null, ravi, meera).map { com.prash.kosh.data.SharedShareEntity(billId = 0, personId = it, sharePaise = 900_000) })
+            app.repo.saveSharedBill(com.prash.kosh.data.SharedBillEntity(title = "Seafood dinner", groupName = "Goa trip", dateMillis = t - 8 * 86_400_000L, totalPaise = 480_000, paidById = ravi, createdAt = t),
+                listOf<Long?>(null, ravi, meera).map { com.prash.kosh.data.SharedShareEntity(billId = 0, personId = it, sharePaise = 160_000) })
+        }
+        show { com.prash.kosh.ui.screens.SharedScreen(main, noop) }; waitText("Simplest way to settle up"); shot("35-shared")
+        show { com.prash.kosh.ui.screens.RunwayScreen(main, noop) }; waitText("Projected balance"); Thread.sleep(300); shot("36-runway")
+        show { androidx.compose.foundation.lazy.LazyColumn { item { com.prash.kosh.ui.screens.BillsCalendar(main) } } }; waitText("Bills & EMI calendar"); Thread.sleep(300); shot("37-calendar")
         direct = null; settle(); waitText("This month at a glance"); shot("24-home-greeting")
         tap("More")
         // Switch to dark from the Appearance page and revisit the main tabs.

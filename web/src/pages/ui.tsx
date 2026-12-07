@@ -130,6 +130,7 @@ export function TxnEditor({ uid, initial, attach, onClose }: { uid?: string; ini
   const del = () => {
     if (!uid || !confirm('Delete this transaction?')) return
     existingSplits.forEach(s => db.remove('transaction_splits', s.uid))
+    db.rows('attachments').filter(a => a.transactionId === uid).forEach(a => db.remove('attachments', a.uid))
     db.put('audit_log', { transactionId: uid, at: Date.now(), action: 'DELETED', before: JSON.stringify(orig), after: null })
     db.remove('transactions', uid); onClose()
   }

@@ -242,7 +242,7 @@ export class LocalDb {
     if (month >= firstKeptMonth()) return
     const gone = new Set<string>()
     for (const [u, rec] of this.tables.get('transactions')!) if (rec.r && istMonth(rec.r.dateMillis) === month) { gone.add(u); this.tables.get('transactions')!.delete(u); this.mark('transactions', u, undefined) }
-    for (const t of ['transaction_splits', 'raw_messages', 'audit_log']) {
+    for (const t of ['transaction_splits', 'raw_messages', 'audit_log', 'attachments']) {
       for (const [u, rec] of this.tables.get(t)!) if (rec.r && gone.has(rec.r.transactionId)) { this.tables.get(t)!.delete(u); this.mark(t, u, undefined) }
     }
   }

@@ -224,7 +224,7 @@ fun PlanScreen(main: MainViewModel, onOpen: (String) -> Unit) {
                 else {
                     KeyValue("In 30 days", Money.format(f.at(30), showPaise = false))
                     KeyValue("In 90 days", Money.format(f.at(90), showPaise = false))
-                    Text(f.runsOutOn?.let { "Runs out around ${it.short()} at this pace" } ?: "Lasts the year at this pace", fontSize = 12.sp,
+                    Text(if (f.startPaise < 0) "Card dues are more than your balances" else f.runsOutOn?.let { "Runs out around ${it.short()} at this pace" } ?: "Lasts the year at this pace", fontSize = 12.sp,
                         color = if (f.runsOutOn != null) Expense.forTheme() else MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }

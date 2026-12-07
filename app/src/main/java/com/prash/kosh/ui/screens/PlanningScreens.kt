@@ -204,7 +204,8 @@ fun RunwayScreen(main: MainViewModel, onBack: () -> Unit) {
                 }
                 HorizontalDivider(Modifier.padding(vertical = 6.dp))
                 Text(
-                    f.runsOutOn?.let { "At this pace the money runs out around ${it.short()} (${Planning.daysBetween(today, it)} days)." }
+                    (if (f.startPaise < 0) "Card dues are already more than your bank, wallet and cash balances." else null)
+                        ?: f.runsOutOn?.let { "At this pace the money runs out around ${it.short()} (${Planning.daysBetween(today, it)} days)." }
                         ?: "Money lasts through the next year at this pace. Lowest point: ${Money.format(f.lowestPaise, showPaise = false)} on ${f.lowestOn.short()}.",
                     fontWeight = FontWeight.Medium, color = if (f.runsOutOn != null) Expense.forTheme() else MaterialTheme.colorScheme.onSurface,
                 )

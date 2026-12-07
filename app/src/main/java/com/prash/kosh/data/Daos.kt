@@ -328,6 +328,8 @@ interface ExtrasDao {
     @Query("DELETE FROM attachments WHERE id = :id") suspend fun deleteAttachment(id: Long)
     @Query("SELECT * FROM attachments WHERE transactionId = :txnId ORDER BY addedAt DESC") fun observeAttachments(txnId: Long): Flow<List<AttachmentEntity>>
     @Query("SELECT * FROM attachments") suspend fun allAttachments(): List<AttachmentEntity>
+    @Query("SELECT * FROM attachments WHERE transactionId IN (:ids)") suspend fun attachmentsFor(ids: List<Long>): List<AttachmentEntity>
+    @Query("DELETE FROM attachments WHERE transactionId IN (:ids)") suspend fun deleteAttachmentsFor(ids: List<Long>)
     // archive index
     @Upsert suspend fun upsertArchive(a: ArchiveIndexEntity)
     @Query("SELECT * FROM archive_index ORDER BY month DESC") fun observeArchive(): Flow<List<ArchiveIndexEntity>>

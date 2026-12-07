@@ -299,6 +299,7 @@ class Repository(val db: AppDatabase, var notifier: Notifier = Notifier.None) {
     suspend fun deleteTransaction(id: Long) = db.withTransaction {
         val before = txns.get(id) ?: return@withTransaction
         db.extras().clearSplits(id)
+        db.extras().deleteAttachmentsFor(listOf(id))
         db.investments().allEntries().filter { it.transactionId == id }.forEach { db.investments().deleteEntry(it.id) }
         txns.delete(id)
         audit(id, "DELETED", before, null)

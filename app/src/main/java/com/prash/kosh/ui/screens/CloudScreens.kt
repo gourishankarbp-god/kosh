@@ -8,7 +8,10 @@ import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -415,12 +418,31 @@ fun AssistantScreen(main: MainViewModel, onBack: () -> Unit) {
 /* ------------------------------------------------------------------ screenshot + statement import (shown inside Capture) */
 
 @Composable
-fun ImportExtrasSection() {
+fun ImportExtrasSection(onOpen: (String) -> Unit = {}) {
     val ctx = LocalContext.current
     val app = KoshApp.get(ctx)
     val scope = rememberCoroutineScope()
     var result by remember { mutableStateOf<String?>(null) }
     var pendingCsv by remember { mutableStateOf<List<StatementParser.Row>?>(null) }
+    var csvTable by remember { mutableStateOf<List<List<String>>?>(null) }
+    var csvMap by remember { mutableStateOf<StatementParser.ColumnMap?>(null) }
+    var cameraUri by remember { mutableStateOf<Uri?>(null) }
+
+    fun readReceipt(uri: Uri) {
+        scope.launch {
+            result = "Reading the receipt on this phone…"
+            try {
+                val text = withContext(Dispatchers.IO) { com.prash.kosh.capture.ScreenshotReader.read(ctx, uri) }
+                val r = com.prash.kosh.engine.ReceiptParser.parse(text)
+                com.prash.kosh.data.ReceiptDraft.pending = com.prash.kosh.data.ReceiptDraft.Draft(uri, r.merchant,
+                    r.date?.atTime(12, 0)?.atZone(java.time.ZoneId.of("Asia/Kolkata"))?.toInstant()?.toEpochMilli(), r.totalPaise)
+                result = if (r.totalPaise == null) "Could not find the total — type it in." else null
+                onOpen("add")
+            } catch (e: Exception) { result = "Could not read the image: ${e.message}" }
+        }
+    }
+    val pickReceipt = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? -> uri?.let { readReceipt(it) } }
+    val shootReceipt = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok -> if (ok) cameraUri?.let { readReceipt(it) } }
     val accounts by app.db.accounts().observeAll().collectAsState(initial = emptyList())
 
     val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
@@ -445,22 +467,40 @@ fun ImportExtrasSection() {
     val pickCsv = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         uri ?: return@rememberLauncherForActivityResult
         scope.launch {
-            val rows = withContext(Dispatchers.IO) { ctx.contentResolver.openInputStream(uri)?.use { StatementParser.parseCsv(it.reader().readText()) }.orEmpty() }
-            if (rows.isEmpty()) result = "No transactions found. Download the statement as CSV (Excel and PDF statements can be imported in the Kosh web app)."
-            else pendingCsv = rows
+            val table = withContext(Dispatchers.IO) { ctx.contentResolver.openInputStream(uri)?.use { StatementParser.csvRows(it.reader().readText()) }.orEmpty() }
+            val guess = StatementParser.guessMap(table)
+            val rows = guess?.let { StatementParser.applyMap(table, it) }.orEmpty()
+            if (table.isEmpty()) result = "That file is empty."
+            else if (rows.isEmpty()) {
+                // Unknown layout (another app's export, an unusual bank): let the owner say which column is which.
+                csvTable = table; csvMap = guess ?: StatementParser.ColumnMap(header = table.indexOfFirst { r -> r.count { it.isNotBlank() } >= 2 }, date = -1, desc = -1)
+            } else pendingCsv = rows
         }
     }
 
+    SectionCard(title = "Photo of a shop receipt") {
+        Text("Kosh reads the shop name, date and total on this phone (ML Kit) and opens a new expense for you to check. The photo is kept with it, encrypted in your Drive.", fontSize = 13.sp)
+        Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { val u = com.prash.kosh.data.Documents.cameraUri(ctx); cameraUri = u; shootReceipt.launch(u) }) { Text("Take photo") }
+            OutlinedButton(onClick = { pickReceipt.launch("image/*") }) { Text("Choose photo") }
+        }
+    }
     SectionCard(title = "Screenshot of a payment") {
         Text("Pick a screenshot (UPI receipt, card alert, bill). Text is read on this phone by Google ML Kit — the image never leaves the device.", fontSize = 13.sp)
         OutlinedButton(modifier = Modifier.padding(top = 8.dp), onClick = { pickImage.launch("image/*") }) { Text("Choose screenshot") }
     }
     SectionCard(title = "Bank or card statement (CSV)") {
         Text("Import a statement downloaded from net banking as CSV. Rows already captured from SMS are merged, not doubled. " +
+            "Exports from other money apps work too: if Kosh doesn't recognise the columns, it asks which is which. " +
             "For Excel or PDF statements, use the Kosh web app on your computer.", fontSize = 13.sp)
         OutlinedButton(modifier = Modifier.padding(top = 8.dp), onClick = { pickCsv.launch(arrayOf("text/*", "application/csv", "application/vnd.ms-excel", "*/*")) }) { Text("Choose CSV file") }
     }
     result?.let { Text(it, fontSize = 13.sp, color = MaterialTheme.colorScheme.primary) }
+
+    val table = csvTable; val map = csvMap
+    if (table != null && map != null) ColumnMapDialog(table, map, onChange = { csvMap = it }, onDismiss = { csvTable = null; csvMap = null }) { rows ->
+        csvTable = null; csvMap = null; pendingCsv = rows
+    }
 
     pendingCsv?.let { rows ->
         AlertDialog(onDismissRequest = { pendingCsv = null },
@@ -483,5 +523,54 @@ fun ImportExtrasSection() {
                 }
             },
             confirmButton = {}, dismissButton = { TextButton({ pendingCsv = null }) { Text("Cancel") } })
+    }
+}
+
+/** Which column is which: header row, date, description and amount columns, with a live preview. */
+@Composable
+private fun ColumnMapDialog(table: List<List<String>>, map: StatementParser.ColumnMap, onChange: (StatementParser.ColumnMap) -> Unit,
+    onDismiss: () -> Unit, onDone: (List<StatementParser.Row>) -> Unit) {
+    val rows = remember(table, map) { StatementParser.applyMap(table, map) }
+    val width = table.take(50).maxOfOrNull { it.size } ?: 0
+    val head = table.getOrNull(map.header).orEmpty()
+    fun name(i: Int) = ('A' + i % 26).toString() + (head.getOrNull(i)?.trim()?.takeIf { it.isNotEmpty() }?.let { " · ${it.take(18)}" } ?: "")
+    AlertDialog(onDismissRequest = onDismiss, title = { Text("Which column is which?") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Pick the date and description, then either separate money-out / money-in columns or one amount column.", fontSize = 12.sp)
+                ColumnPicker("Header row", map.header, (0 until minOf(table.size, 10)).map { it to "Row ${it + 1}: ${table[it].joinToString(" | ").take(40)}" }, allowNone = "No header") { onChange(map.copy(header = it)) }
+                val cols = (0 until width).map { it to name(it) }
+                ColumnPicker("Date", map.date, cols) { onChange(map.copy(date = it)) }
+                ColumnPicker("Description", map.desc, cols) { onChange(map.copy(desc = it)) }
+                ColumnPicker("Money out", map.debit, cols) { onChange(map.copy(debit = it)) }
+                ColumnPicker("Money in", map.credit, cols) { onChange(map.copy(credit = it)) }
+                ColumnPicker("Single amount", map.amount, cols) { onChange(map.copy(amount = it)) }
+                ColumnPicker("Reference", map.ref, cols) { onChange(map.copy(ref = it)) }
+                if (map.amount >= 0) Row(verticalAlignment = Alignment.CenterVertically) {
+                    androidx.compose.material3.Switch(map.signed, { onChange(map.copy(signed = it)) })
+                    Text("  Negative = money out, positive = money in", fontSize = 13.sp)
+                }
+                HorizontalDivider()
+                Text(if (rows.isEmpty()) "No rows read yet." else "${rows.size} rows. First ones:", fontWeight = FontWeight.Medium, fontSize = 13.sp)
+                rows.take(4).forEach { r ->
+                    Text("${com.prash.kosh.ui.components.formatDay(r.dateMillis)} · ${r.narration.take(30)} · ${if (r.debit) "out" else "in"} ${Money.format(r.amountPaise)}", fontSize = 12.sp)
+                }
+            }
+        },
+        confirmButton = { TextButton(enabled = rows.isNotEmpty(), onClick = { onDone(rows) }) { Text("Next") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
+}
+
+@Composable
+private fun ColumnPicker(label: String, value: Int, options: List<Pair<Int, String>>, allowNone: String = "—", onPick: (Int) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        OutlinedButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth()) {
+            Text("$label: ${options.firstOrNull { it.first == value }?.second ?: allowNone}", maxLines = 1, fontSize = 13.sp)
+        }
+        androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            androidx.compose.material3.DropdownMenuItem(text = { Text(allowNone) }, onClick = { onPick(-1); open = false })
+            options.forEach { (i, t) -> androidx.compose.material3.DropdownMenuItem(text = { Text(t, maxLines = 1) }, onClick = { onPick(i); open = false }) }
+        }
     }
 }

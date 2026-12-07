@@ -285,9 +285,10 @@ private fun ReviewCard(
             Text(it.body, fontSize = 12.sp, maxLines = 5, modifier = Modifier.padding(top = 2.dp, bottom = 8.dp))
         }
         if (isDup) Text("Same amount as another transaction within 15 minutes.", fontSize = 12.sp, color = Expense.forTheme())
+        var comparing by remember { mutableStateOf(false) }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
             if (isDup) {
-                Button(onClick = onDuplicate) { Text("Duplicate") }
+                Button(onClick = { comparing = true }) { Text("Compare") }
                 OutlinedButton(onClick = onApprove) { Text("Keep both") }
             } else {
                 Button(onClick = onApprove) { Text("Approve") }
@@ -295,7 +296,56 @@ private fun ReviewCard(
                 OutlinedButton(onClick = onReject) { Text("Reject") }
             }
         }
+        if (comparing) DuplicateCompareDialog(main, t, cats, onDismiss = { comparing = false },
+            onMerge = { comparing = false; onDuplicate() }, onKeepBoth = { comparing = false; onApprove() }, onDiscard = { comparing = false; onReject() })
     }
+}
+
+/** Side by side: the suspected duplicate and the saved entry it looks like; differing rows in bold. */
+@Composable
+private fun DuplicateCompareDialog(
+    main: MainViewModel, dup: TransactionEntity, cats: Map<String, com.prash.kosh.data.CategoryEntity>,
+    onDismiss: () -> Unit, onMerge: () -> Unit, onKeepBoth: () -> Unit, onDiscard: () -> Unit,
+) {
+    val orig by androidx.compose.runtime.produceState<TransactionEntity?>(null, dup.linkedTxnId) { value = dup.linkedTxnId?.let { main.repo.db.transactions().get(it) } }
+    val accounts by main.accounts.collectAsState()
+    val origRaw by remember(dup.linkedTxnId) { main.repo.db.rawMessages().observeForTxn(dup.linkedTxnId ?: -1) }.collectAsState(initial = emptyList())
+    val dupRaw by remember(dup.id) { main.repo.db.rawMessages().observeForTxn(dup.id) }.collectAsState(initial = emptyList())
+    val fields: List<Pair<String, (TransactionEntity) -> String>> = listOf(
+        "When" to { x -> formatDayTime(x.dateMillis) }, "Amount" to { x -> Money.format(x.amountPaise) },
+        "Merchant" to { x -> x.merchantName ?: "—" }, "Account" to { x -> accounts.firstOrNull { it.id == x.accountId }?.name ?: x.accountLast4?.let { "••$it" } ?: "—" },
+        "Category" to { x -> com.prash.kosh.ui.components.categoryPath(x.categoryId, cats) }, "Method" to { x -> x.method },
+        "Reference" to { x -> x.reference ?: "—" }, "Note" to { x -> x.note ?: "—" }, "Captured from" to { x -> x.sources },
+    )
+    androidx.compose.material3.AlertDialog(onDismissRequest = onDismiss, title = { Text("Is this the same payment?") },
+        text = {
+            Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                val o = orig
+                if (o == null) Text("The entry this looked like is no longer here. Keep this one, or discard it.", fontSize = 13.sp)
+                else {
+                    Row { Text("", Modifier.weight(0.8f)); Text("Saved", Modifier.weight(1f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold); Text("Possible duplicate", Modifier.weight(1f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
+                    fields.forEach { (label, f) ->
+                        val a = f(o); val b = f(dup); val diff = a != b
+                        Row {
+                            Text(label, Modifier.weight(0.8f), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(a, Modifier.weight(1f), fontSize = 12.sp, fontWeight = if (diff) FontWeight.Bold else FontWeight.Normal)
+                            Text(b, Modifier.weight(1f), fontSize = 12.sp, fontWeight = if (diff) FontWeight.Bold else FontWeight.Normal)
+                        }
+                    }
+                    origRaw.lastOrNull()?.let { Text("Saved: ${it.sender}: ${it.body}", fontSize = 11.sp, maxLines = 4) }
+                    dupRaw.lastOrNull()?.let { Text("Duplicate: ${it.sender}: ${it.body}", fontSize = 11.sp, maxLines = 4) }
+                    Text("Merge keeps the saved entry and fills in anything it is missing (reference, note, category) from the duplicate.", fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        },
+        confirmButton = {
+            Column(horizontalAlignment = Alignment.End) {
+                if (orig != null) androidx.compose.material3.TextButton(onClick = onMerge) { Text("Same payment — merge") }
+                androidx.compose.material3.TextButton(onClick = onKeepBoth) { Text("Different — keep both") }
+                androidx.compose.material3.TextButton(onClick = onDiscard) { Text("Discard this one", color = Expense.forTheme()) }
+            }
+        })
 }
 
 @Composable

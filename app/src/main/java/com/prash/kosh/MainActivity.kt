@@ -192,7 +192,7 @@ internal fun KoshNav(app: KoshApp) {
                 EditTransactionScreen(main, it.arguments?.getLong("id")) { nav.popBackStack() }
             }
             val back: () -> Unit = { nav.popBackStack() }
-            composable("capture") { CaptureScreen(back) }
+            composable("capture") { CaptureScreen(back) { nav.navigate(it) } }
             composable("accounts") { AccountsScreen(main, back) { id -> nav.navigate("account/$id") } }
             composable("account/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) {
                 com.prash.kosh.ui.screens.AccountHistoryScreen(main, it.arguments!!.getLong("id"), back, open)
