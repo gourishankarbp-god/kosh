@@ -151,8 +151,9 @@ export function budgetStatus(db: LocalDb, ym: string, exclude?: string): BudgetR
   return db.rows('budgets').filter(b => b.startMonth <= ym).map(b => {
     const prevApplied = b.startMonth <= addMonths(ym, -1)
     // A future month's carry-over is unknown until the month before it ends, so planned months show the plain limit.
-    const carry = b.rollover && prevApplied && ym <= thisMonth() ? Math.max(0, b.monthlyLimitPaise - spentIn(prevLines, b.categoryId)) : 0
-    const available = b.monthlyLimitPaise + carry
+    // Carry goes both ways (1.1): left over is added, overspending is taken off; never below zero. Same as Metrics.budgetAvailable.
+    const carry = b.rollover && prevApplied && ym <= thisMonth() ? b.monthlyLimitPaise - spentIn(prevLines, b.categoryId) : 0
+    const available = Math.max(0, b.monthlyLimitPaise + carry)
     const spent = spentIn(lines, b.categoryId)
     return { ...b, name: categoryPath(b.categoryId, cats), available, spent, pending: spentIn(pendingLines, b.categoryId), pct: available > 0 ? Math.round(spent * 100 / available) : 0 } as BudgetRow
   }).sort((a, b) => b.pct - a.pct)

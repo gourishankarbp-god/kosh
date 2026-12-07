@@ -73,8 +73,9 @@ class MetricsTest {
     @Test fun budgetRollover() {
         // ₹10,000 limit, spent ₹7,500 last month -> ₹2,500 carries over.
         assertEquals(1250000L, Metrics.budgetAvailable(1000000, true, 750000, true))
-        // Overspending last month never reduces this month.
-        assertEquals(1000000L, Metrics.budgetAvailable(1000000, true, 1200000, true))
+        // Overspending ₹2,000 last month leaves ₹8,000 this month; never below zero.
+        assertEquals(800000L, Metrics.budgetAvailable(1000000, true, 1200000, true))
+        assertEquals(0L, Metrics.budgetAvailable(1000000, true, 2500000, true))
         assertEquals(1000000L, Metrics.budgetAvailable(1000000, false, 750000, true))
         assertEquals(1000000L, Metrics.budgetAvailable(1000000, true, 750000, false))
     }

@@ -321,7 +321,7 @@ fun BudgetsScreen(main: MainViewModel, onBack: () -> Unit) {
                     MoneyField("Monthly limit (₹)", amount, { amount = it })
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Switch(rollover, { rollover = it })
-                        Text("  Carry unspent money to next month", fontSize = 14.sp)
+                        Text("  Roll over: left-over adds to next month, overspending is taken off", fontSize = 14.sp)
                     }
                     Text("Covers this category and all its subcategories. Alerts at 80% and 100%.", fontSize = 12.sp)
                 }

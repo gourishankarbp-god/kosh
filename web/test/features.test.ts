@@ -46,3 +46,53 @@ describe('recovery phrase (BIP-39, same as RecoveryPhrase.kt)', () => {
     await expect((await LocalDb.open(new MemoryPersist())).connectWithKey(store, new Uint8Array(32))).rejects.toBeInstanceOf(WrongPassphrase)
   })
 })
+
+import { calendar, forecast, averageDaily, splitEqual, splitWeighted, balances, simplify, type Flow } from '../src/planning'
+
+describe('planning (same cases as PlanningTest.kt)', () => {
+  const today = '2026-12-07'
+  const flow = (key: string, amt: number, income: boolean, start: string, frequency: string, next = start): Flow => ({ key, name: key, amountPaise: amt, income, start, frequency, nextDue: next })
+  it('calendar places bills on their days', () => {
+    const rent = flow('rent', 2_500_000, false, '2026-01-05', 'MONTHLY', '2026-12-05'), emi = flow('emi', 1_200_000, false, '2026-01-31', 'MONTHLY', '2027-01-31'), lic = flow('lic', 600_000, false, '2026-03-15', 'QUARTERLY', '2026-12-15')
+    expect([...calendar([rent, emi, lic], '2027-02').keys()]).toEqual([5, 28])
+    expect([...calendar([rent, lic], '2027-03').keys()]).toEqual([5, 15])
+  })
+  it('runway adds income, takes bills and daily spend', () => {
+    const salary = flow('salary', 10_000_000, true, '2026-01-01', 'MONTHLY', '2027-01-01'), rent = flow('rent', 3_000_000, false, '2026-01-10', 'MONTHLY', '2026-12-10')
+    const daily = averageDaily(9_000_000, 90)
+    const f = forecast(8_000_000, today, [salary, rent], daily)
+    expect(f.at(3)).toBe(4_700_000); expect(f.at(30)).toBe(8_000_000 - 30 * 100_000 - 3_000_000 + 10_000_000)
+    expect(f.lowestOn).toBe('2026-12-31'); expect(f.runsOutOn).toBeNull()
+    expect(forecast(500_000, today, [rent], daily, 90).runsOutOn).toBe('2026-12-10')
+    expect(forecast(5_000_000, today, [flow('r', 1_000_000, false, '2026-01-01', 'MONTHLY', '2026-12-01')], 0, 10).at(0)).toBe(4_000_000)
+  })
+  it('splits add up and balances simplify', () => {
+    expect(splitEqual(1000, 3)).toEqual([334, 333, 333]); expect(splitWeighted(1000, [50, 25, 25])).toEqual([500, 250, 250])
+    expect(splitWeighted(1001, [1, 1, 1]).reduce((a, b) => a + b)).toBe(1001)
+    const bills = [{ paidBy: null, totalPaise: 90_000, shares: [{ personId: null, paise: 30_000 }, { personId: 'a', paise: 30_000 }, { personId: 'b', paise: 30_000 }] },
+      { paidBy: 'a', totalPaise: 30_000, shares: [{ personId: 'a', paise: 15_000 }, { personId: 'b', paise: 15_000 }] }]
+    const net = balances(bills, [])
+    expect(Object.fromEntries(net)).toEqual({ '': 60_000, a: -15_000, b: -45_000 })
+    expect(simplify(net)).toEqual([{ from: 'b', to: null, paise: 45_000 }, { from: 'a', to: null, paise: 15_000 }])
+    expect(simplify(balances(bills, [{ from: 'b', to: null, paise: 45_000 }]))).toEqual([{ from: 'a', to: null, paise: 15_000 }])
+  })
+})
+
+import { budgetStatus, thisMonth, addMonths } from '../src/logic'
+import { fromIstDate } from '../src/logic'
+
+describe('budget rollover both ways (same as Metrics.budgetAvailable)', () => {
+  it('adds what was left and takes off what was overspent, never below zero', async () => {
+    const db = await LocalDb.open(new MemoryPersist())
+    db.put('categories', { id: 'food', name: 'Food', parentId: null, kind: 'EXPENSE', icon: 'x', sortOrder: 1, hidden: 0, isFixed: 0 }, 'food')
+    const prev = addMonths(thisMonth(), -1)
+    db.put('budgets', { categoryId: 'food', monthlyLimitPaise: 1_000_000, rollover: 1, startMonth: prev }, 'food')
+    const spend = (p: number) => db.put('transactions', { type: 'EXPENSE', direction: 'DEBIT', status: 'POSTED', amountPaise: p, dateMillis: fromIstDate(prev + '-10'), categoryId: 'food', method: 'UPI', sources: 'MANUAL' })
+    const t = spend(750_000)
+    expect(budgetStatus(db, thisMonth())[0].available).toBe(1_250_000)
+    db.put('transactions', { amountPaise: 1_200_000 }, t)
+    expect(budgetStatus(db, thisMonth())[0].available).toBe(800_000)
+    db.put('transactions', { amountPaise: 2_500_000 }, t)
+    expect(budgetStatus(db, thisMonth())[0].available).toBe(0)
+  })
+})

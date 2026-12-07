@@ -115,7 +115,9 @@ object Metrics {
      */
     fun budgetAvailable(limitPaise: Long, rollover: Boolean, previousMonthSpentPaise: Long?, previousMonthLimitApplied: Boolean): Long {
         if (!rollover || previousMonthSpentPaise == null || !previousMonthLimitApplied) return limitPaise
-        return limitPaise + (limitPaise - previousMonthSpentPaise).coerceAtLeast(0)
+        // Since 1.1 the carry goes both ways: money left over is added, overspending is taken from this month
+        // (never below zero). Same rule as budgetStatus() in web/src/logic.ts.
+        return (limitPaise + (limitPaise - previousMonthSpentPaise)).coerceAtLeast(0)
     }
 
     /** Alert levels (in percent) a spend crossed, from [before] to [after], against [available]. */
