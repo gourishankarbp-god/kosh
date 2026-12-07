@@ -15,9 +15,9 @@ export function occurrences(f: Flow, from: string, to: string): string[] {
 }
 
 /** Day of month -> what is due that day in month `ym` ('YYYY-MM'). */
-export function calendar(flows: Flow[], ym: string): Map<number, Flow[]> {
+export function calendar<F extends Flow>(flows: F[], ym: string): Map<number, F[]> {
   const [y, m] = ym.split('-').map(Number); const last = new Date(Date.UTC(y, m, 0)).getUTCDate()
-  const out = new Map<number, Flow[]>()
+  const out = new Map<number, F[]>()
   for (const f of flows) for (const d of occurrences(f, `${ym}-01`, `${ym}-${String(last).padStart(2, '0')}`)) {
     const day = Number(d.slice(8)); out.set(day, [...(out.get(day) ?? []), f])
   }

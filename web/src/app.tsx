@@ -17,20 +17,21 @@ const page = (load: () => Promise<Record<string, any>>, name: string): PageC => 
 const NewTxn = lazy(() => import('./pages/ui').then(m => ({ default: m.TxnEditor })))
 const home = () => import('./pages/home'), money = () => import('./pages/money'), plan = () => import('./pages/plan'), invest = () => import('./pages/invest')
 const insights = () => import('./pages/insights'), more = () => import('./pages/more'), cloud = () => import('./pages/cloud')
+const shared = () => import('./pages/shared'), runwayPage = () => import('./pages/runway')
 // Offline: once the app is idle, fetch every page module so the service worker has them all cached.
-if (typeof window !== 'undefined') setTimeout(() => [home, money, plan, invest, insights, more, cloud].forEach(f => f().catch(() => {})), 4000)
+if (typeof window !== 'undefined') setTimeout(() => [home, money, plan, invest, insights, more, cloud, shared, runwayPage].forEach(f => f().catch(() => {})), 4000)
 const ROUTES: [string, string, PageC][] = [
   ['home', 'Home', page(home, 'Home')], ['txns', 'Transactions', page(money, 'Transactions')], ['review', 'Review', page(money, 'Review')], ['accounts', 'Accounts', page(money, 'Accounts')],
   ['cash', 'Cash', page(money, 'Cash')], ['budgets', 'Budgets', page(plan, 'Budgets')], ['recurring', 'Recurring & due', page(plan, 'Recurring')], ['goals', 'Goals', page(plan, 'Goals')],
-  ['policies', 'LIC & deposits', page(invest, 'Policies')], ['loans', 'Loans', page(plan, 'Loans')], ['reports', 'Reports', page(insights, 'Reports')], ['import', 'Import', page(more, 'Import')],
+  ['policies', 'LIC & deposits', page(invest, 'Policies')], ['loans', 'Loans', page(plan, 'Loans')], ['shared', 'Shared', page(shared, 'Shared')], ['runway', 'Runway', page(runwayPage, 'Runway')], ['reports', 'Reports', page(insights, 'Reports')], ['import', 'Import', page(more, 'Import')],
   ['assistant', 'AI assistant', page(insights, 'Assistant')], ['categories', 'Categories & rules', page(more, 'Categories')], ['archive', 'Archive', page(cloud, 'Archive')], ['settings', 'Settings & sync', page(cloud, 'Settings')],
 ]
 /** The sidebar shows these five sections; the pages inside each appear as tabs at the top of the page. Page addresses are unchanged. */
 const GROUPS: { id: string; label: string; routes: string[] }[] = [
   { id: 'home', label: 'Home', routes: ['home'] },
   { id: 'money', label: 'Money', routes: ['txns', 'review', 'accounts', 'cash'] },
-  { id: 'plan', label: 'Plan', routes: ['budgets', 'recurring', 'goals', 'policies', 'loans'] },
-  { id: 'insights', label: 'Insights', routes: ['reports', 'assistant'] },
+  { id: 'plan', label: 'Plan', routes: ['budgets', 'recurring', 'goals', 'policies', 'loans', 'shared'] },
+  { id: 'insights', label: 'Insights', routes: ['reports', 'runway', 'assistant'] },
   { id: 'manage', label: 'Manage', routes: ['import', 'categories', 'archive', 'settings'] },
 ]
 const routeLabel = (r: string) => ROUTES.find(x => x[0] === r)?.[1] ?? r
@@ -82,7 +83,9 @@ export function App({ db }: { db: LocalDb }) {
     let t: any
     const unsub = db.subscribe(() => { if (db.outbox.size && hasToken()) { clearTimeout(t); t = setTimeout(() => run(), 20_000) } })
     const poll = setInterval(() => { if (document.visibilityState === 'visible' && hasToken()) run() }, 10 * 60_000)
-    const vis = () => { if (document.visibilityState === 'visible' && hasToken() && Date.now() - (db.state.lastSyncAt ?? 0) > 5 * 60_000) run() }
+    const remind = () => import('./pages/calendar').then(m => m.billReminders(db)).catch(() => {})
+    remind()
+    const vis = () => { if (document.visibilityState === 'visible') remind(); if (document.visibilityState === 'visible' && hasToken() && Date.now() - (db.state.lastSyncAt ?? 0) > 5 * 60_000) run() }
     document.addEventListener('visibilitychange', vis)
     return () => { unsub(); clearInterval(poll); clearTimeout(t); document.removeEventListener('visibilitychange', vis) }
   }, [db, run])
@@ -148,7 +151,7 @@ function ReviewBadge() {
 /** Keyboard shortcuts (ignored while typing in a field). "g" then a letter jumps to a page. */
 export const SHORTCUTS: [string, string, string][] = [
   ['g h', 'Home', 'home'], ['g t', 'Transactions', 'txns'], ['g r', 'Review', 'review'], ['g a', 'Accounts', 'accounts'], ['g b', 'Budgets', 'budgets'],
-  ['g c', 'Bills calendar', 'recurring'], ['g s', 'Shared expenses', 'shared'], ['g p', 'Reports', 'reports'], ['g i', 'Import', 'import'], ['g ,', 'Settings', 'settings'],
+  ['g c', 'Bills calendar', 'recurring'], ['g s', 'Shared expenses', 'shared'], ['g p', 'Reports', 'reports'], ['g f', 'Cashflow runway', 'runway'], ['g i', 'Import', 'import'], ['g ,', 'Settings', 'settings'],
 ]
 export function shortcutTarget(seq: string): string | undefined { return SHORTCUTS.find(s => s[0] === seq)?.[2] }
 function useShortcuts(setHelp: (b: boolean) => void) {

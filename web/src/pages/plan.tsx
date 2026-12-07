@@ -4,6 +4,7 @@ import { useDb, go } from '../app'
 import { accounts, accountLabel, addMonths, budgetStatus, cashAccount, counted, fmtDay, fromIstDate, istDate, METHODS, money, monthLabel, upcomingBudgets, budgetStartChoices, nextDue, parseRupees, PLAN_KINDS, thisMonth, txns, TYPES, FREQUENCIES, type Account, type Category } from '../logic'
 import { loanList, createLoan, loanMove, closeLoan, reopenLoan, type Loan, type LoanKind, type LoanStep } from '../loans'
 import { toast } from '../toast'
+import { BillsCalendar } from './calendar'
 import { Card, Page, Modal, Field, Bar, Empty, MonthSwitch, CategorySelect, AccountSelect, typeLabel, statusLabel } from './ui'
 
 // ====================================================================== Budgets
@@ -45,6 +46,7 @@ export function Recurring() {
   const plans = db.rows('investments').filter(i => i.status === 'ACTIVE' && i.installmentPaise && i.frequency !== 'ONE_TIME').map(i => ({ ...i, due: nextDue(i.startDate, i.frequency, today) }) as Row & { due: string | null }).filter(i => i.due && (!i.maturityDate || i.due <= i.maturityDate))
   const [edit, setEdit] = useState<Row | null>(null)
   return <Page title="Recurring & due" actions={<button className="primary" onClick={() => setEdit({ type: 'EXPENSE', frequency: 'MONTHLY', startDate: today, remindDaysBefore: 3, active: 1 } as any)}>+ Add recurring payment</button>}>
+    <BillsCalendar />
     <Card title="Recurring payments">{!rules.length ? <Empty>Rent, subscriptions, EMIs, bills… add them to see what is due.</Empty> :
       <table className="tbl"><thead><tr><th>Name</th><th>Every</th><th>Next due</th><th>Last paid</th><th className="r">Amount</th></tr></thead>
         <tbody>{rules.map(r => <tr key={r.uid} className="click" onClick={() => setEdit(r)}><td>{r.name}{!r.active && <small className="tag">paused</small>}</td><td>{r.frequency.toLowerCase().replace('_', '-')}</td><td>{r.due ? fmtDay(fromIstDate(r.due)) : '—'}</td><td>{r.lastPaidDate ? fmtDay(fromIstDate(r.lastPaidDate)) : '—'}</td><td className="r">{money(r.amountPaise)}</td></tr>)}</tbody></table>}</Card>
