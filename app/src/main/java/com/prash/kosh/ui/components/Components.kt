@@ -1,5 +1,7 @@
 package com.prash.kosh.ui.components
 
+import androidx.compose.animation.animateContentSize
+
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -103,6 +105,18 @@ fun categoryPath(id: String?, byId: Map<String, CategoryEntity>): String {
     return if (parent != null) "$parent › ${c.name}" else c.name
 }
 
+/**
+ * Kosh 2.0 motion: Apple-style springs (Designing Fluid Interfaces) — respond at once, no fixed durations,
+ * no bounce by default, always interruptible. Compose springs honour the phone's "Remove animations" setting.
+ */
+object Motion {
+    val size = androidx.compose.animation.core.spring<androidx.compose.ui.unit.IntSize>(dampingRatio = 1f, stiffness = 380f)
+    val offset = androidx.compose.animation.core.spring<androidx.compose.ui.unit.IntOffset>(dampingRatio = 1f, stiffness = 420f)
+    val fade = androidx.compose.animation.core.spring<Float>(dampingRatio = 1f, stiffness = 500f)
+    /** Slight overshoot, only for things you drag or toss (sheets). */
+    val bouncy = androidx.compose.animation.core.spring<Float>(dampingRatio = 0.8f, stiffness = 420f)
+}
+
 @Composable
 fun SectionCard(modifier: Modifier = Modifier, title: String? = null, content: @Composable () -> Unit) {
     Card(
@@ -111,7 +125,8 @@ fun SectionCard(modifier: Modifier = Modifier, title: String? = null, content: @
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.5.dp),
     ) {
-        Column(Modifier.padding(16.dp)) {
+        // Height changes (expanding history, new rows) follow a calm spring instead of jumping.
+        Column(Modifier.animateContentSize(Motion.size).padding(16.dp)) {
             if (title != null) {
                 Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(12.dp))

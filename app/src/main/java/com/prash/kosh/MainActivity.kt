@@ -181,7 +181,20 @@ internal fun KoshNav(app: KoshApp) {
             if (current == "home" || current == "txns") FloatingActionButton(onClick = { nav.navigate("add") }) { Icon(Icons.Default.Add, "Add transaction") }
         },
     ) { pad ->
-        NavHost(nav, startDestination = "home", modifier = Modifier.padding(pad)) {
+        // Pages slide in with depth (the page behind eases back), tabs cross-fade — springs, no bounce.
+        val tabs = setOf("home", "txns", "review", "plan", "more")
+        NavHost(nav, startDestination = "home", modifier = Modifier.padding(pad),
+            enterTransition = {
+                if (targetState.destination.route in tabs && initialState.destination.route in tabs) androidx.compose.animation.fadeIn(com.prash.kosh.ui.components.Motion.fade)
+                else androidx.compose.animation.slideInHorizontally(com.prash.kosh.ui.components.Motion.offset) { it / 3 } + androidx.compose.animation.fadeIn(com.prash.kosh.ui.components.Motion.fade)
+            },
+            exitTransition = {
+                if (targetState.destination.route in tabs && initialState.destination.route in tabs) androidx.compose.animation.fadeOut(com.prash.kosh.ui.components.Motion.fade)
+                else androidx.compose.animation.slideOutHorizontally(com.prash.kosh.ui.components.Motion.offset) { -it / 8 } + androidx.compose.animation.fadeOut(androidx.compose.animation.core.spring(stiffness = 900f), 0.6f)
+            },
+            popEnterTransition = { androidx.compose.animation.slideInHorizontally(com.prash.kosh.ui.components.Motion.offset) { -it / 8 } + androidx.compose.animation.fadeIn(com.prash.kosh.ui.components.Motion.fade, 0.6f) },
+            popExitTransition = { androidx.compose.animation.slideOutHorizontally(com.prash.kosh.ui.components.Motion.offset) { it / 3 } + androidx.compose.animation.fadeOut(com.prash.kosh.ui.components.Motion.fade) },
+        ) {
             val open: (Long) -> Unit = { id -> nav.navigate("edit/$id") }
             composable("home") { DashboardScreen(main, dashboard, open, onOpenReview = { nav.goTab("review") }, onOpen = { nav.navigate(it) }) }
             composable("txns") { TransactionsScreen(main, txnsVm, open) }

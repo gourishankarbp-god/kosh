@@ -112,6 +112,7 @@ private fun defaultCategory(type: String) = when (type) {
 fun EditTransactionScreen(main: MainViewModel, txnId: Long?, onTeach: (Long) -> Unit = {}, onDone: () -> Unit) {
     val repo = main.repo
     val ctx = LocalContext.current
+    val view = androidx.compose.ui.platform.LocalView.current
     val scope = rememberCoroutineScope()
     val categories by main.categories.collectAsState()
     val catById by main.categoriesById.collectAsState()
@@ -202,6 +203,8 @@ fun EditTransactionScreen(main: MainViewModel, txnId: Long?, onTeach: (Long) -> 
             if (card != null && bank == null) { Toast.makeText(ctx, "This debit card is not linked to a bank account. Edit it under Accounts.", Toast.LENGTH_LONG).show(); return@launch }
             val t = if (bank != null) built.copy(accountId = bank.id, accountLast4 = bank.last4, method = "CARD") else built
             val newId = if (original == null) repo.addManual(t) else { repo.saveEdit(t); t.id }
+            // A light tap of confirmation (Android "confirm" haptic where the phone supports it).
+            view.performHapticFeedback(if (android.os.Build.VERSION.SDK_INT >= 30) android.view.HapticFeedbackConstants.CONFIRM else android.view.HapticFeedbackConstants.KEYBOARD_TAP)
             receiptUri?.let { u -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.prash.kosh.data.Documents.attachToTransaction(ctx, repo, newId, u) } }
             val categoryChanged = original != null && original!!.categoryId != t.categoryId
             val newWithCategory = original == null && t.categoryId != defaultCategory(t.type)
