@@ -109,3 +109,6 @@ button { transition: background .15s, transform .1s, box-shadow .15s } button:ac
 .eye { border: 0; background: transparent; color: var(--muted, #888); padding: 4px; border-radius: 8px; cursor: pointer; line-height: 0 }
 .eye:hover, .eye.on { color: var(--brand); background: var(--chip) }
 kbd { font: 12px ui-monospace, monospace; padding: 2px 6px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; background: var(--card) }
+.words { columns: 3; column-gap: 24px; font: 600 15px ui-monospace, monospace; padding-left: 28px; margin: 12px 0 }
+.words li { padding: 3px 0 }
+@media (max-width: 600px) { .words { columns: 2 } }

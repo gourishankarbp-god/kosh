@@ -128,7 +128,17 @@ class SyncEngine(
             return SetupResult.CreatedNew
         }
         val meta = json.parseToJsonElement(String(store.download(metaFile.id))).jsonObject
-        val k = SyncCrypto.deriveKey(passphrase, SyncCrypto.unb64(meta["salt"]!!.jsonPrimitive.content))
+        return join(SyncCrypto.deriveKey(passphrase, SyncCrypto.unb64(meta["salt"]!!.jsonPrimitive.content)), meta)
+    }
+
+    /** Joins existing Drive data with the key from a 24-word recovery phrase (no passphrase needed). */
+    suspend fun setupWithKey(key: ByteArray): SetupResult {
+        val metaFile = store.list("kosh-meta").firstOrNull { it.name == "kosh-meta.json" }
+            ?: throw IllegalStateException("There is no Kosh data in this Google account to recover.")
+        return join(key, json.parseToJsonElement(String(store.download(metaFile.id))).jsonObject)
+    }
+
+    private suspend fun join(k: ByteArray, meta: JsonObject): SetupResult {
         val check = String(SyncCrypto.decrypt(k, SyncCrypto.unb64(meta["check"]!!.jsonPrimitive.content)))
         if (check != SyncCrypto.CHECK_TEXT) throw SyncCrypto.WrongPassphrase()
         state.key = k

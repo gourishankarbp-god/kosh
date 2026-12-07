@@ -92,6 +92,7 @@ fun SyncScreen(main: MainViewModel, onBack: () -> Unit, onOpenArchive: (String) 
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     var confirmOff by remember { mutableStateOf(false) }
+    var phrase by remember { mutableStateOf<List<String>?>(null) }
 
     val consent = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { r ->
         val token = GoogleAuth.tokenFromResult(ctx as Activity, r.data)
@@ -133,6 +134,11 @@ fun SyncScreen(main: MainViewModel, onBack: () -> Unit, onOpenArchive: (String) 
                         }) { Text("Sync now") }
                         OutlinedButton(onClick = { confirmOff = true }) { Text("Turn off") }
                     }
+                    OutlinedButton(modifier = Modifier.padding(top = 4.dp), onClick = {
+                        val act = ctx as? androidx.fragment.app.FragmentActivity ?: return@OutlinedButton
+                        val show = { phrase = app.sync.recoveryPhrase() }
+                        if (com.prash.kosh.security.Biometric.available(act)) com.prash.kosh.security.Biometric.confirm(act, "Show recovery phrase", "Confirm it's you", onOk = show) else show()
+                    }) { Text("Show recovery phrase") }
                 }
                 if (busy) CircularProgressIndicator(Modifier.padding(top = 8.dp))
                 message?.let { Text(it, Modifier.padding(top = 8.dp), fontSize = 13.sp) }
@@ -163,7 +169,17 @@ fun SyncScreen(main: MainViewModel, onBack: () -> Unit, onOpenArchive: (String) 
         items(archive, key = { it.month }) { a -> ArchiveRow(a) { onOpenArchive(a.month) } }
     }
 
-    if (askPass) PassphraseDialog(onDismiss = { askPass = false }) { pass ->
+    if (askPass) PassphraseDialog(onDismiss = { askPass = false }, onPhrase = { words ->
+        askPass = false
+        scope.launch {
+            busy = true
+            message = try { withContext(Dispatchers.IO) { app.sync.setupWithPhrase(words) }; "Recovered: connected to your Kosh data with the recovery phrase." }
+            catch (e: com.prash.kosh.sync.RecoveryPhrase.InvalidPhrase) { e.message }
+            catch (e: SyncCrypto.WrongPassphrase) { "These words are valid but belong to a different Kosh sync key." }
+            catch (e: Exception) { errText(e) }
+            busy = false
+        }
+    }) { pass ->
         askPass = false
         scope.launch {
             busy = true
@@ -176,6 +192,7 @@ fun SyncScreen(main: MainViewModel, onBack: () -> Unit, onOpenArchive: (String) 
             busy = false
         }
     }
+    phrase?.let { RecoveryPhraseDialog(it) { phrase = null } }
     if (confirmOff) AlertDialog(onDismissRequest = { confirmOff = false },
         title = { Text("Turn off sync on this phone?") },
         text = { Text("Your data stays on this phone and in Drive. You can connect again later with the same passphrase.") },
@@ -195,10 +212,50 @@ private fun ArchiveRow(a: ArchiveIndexEntity, onClick: () -> Unit) {
     HorizontalDivider()
 }
 
+/** The sync key as 24 words: lets any device open the synced data if the passphrase is forgotten. */
 @Composable
-fun PassphraseDialog(onDismiss: () -> Unit, onOk: (String) -> Unit) {
+fun RecoveryPhraseDialog(words: List<String>, onClose: () -> Unit) {
+    AlertDialog(onDismissRequest = onClose,
+        title = { Text("Recovery phrase") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Write these 24 words on paper, in order, and keep them somewhere safe. They unlock your synced data even if you forget the passphrase. " +
+                    "Anyone with them can read your data — never type them into a website other than Kosh, and never share them.", fontSize = 13.sp)
+                words.chunked(2).forEachIndexed { row, pair ->
+                    Row {
+                        pair.forEachIndexed { col, w ->
+                            Text("${row * 2 + col + 1}. $w", Modifier.weight(1f), fontWeight = FontWeight.Medium,
+                                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClose) { Text("Done") } })
+}
+
+@Composable
+fun PassphraseDialog(onDismiss: () -> Unit, onPhrase: ((String) -> Unit)? = null, onOk: (String) -> Unit) {
     var a by remember { mutableStateOf("") }
     var b by remember { mutableStateOf("") }
+    var usePhrase by remember { mutableStateOf(false) }
+    if (usePhrase && onPhrase != null) {
+        var words by remember { mutableStateOf("") }
+        val count = words.trim().split(Regex("[\\s,;.]+")).count { it.isNotEmpty() }
+        AlertDialog(onDismissRequest = onDismiss,
+            title = { Text("Recover with your 24 words") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Only for joining Kosh data that already exists in this Google account. Type the words in order, separated by spaces.", fontSize = 13.sp)
+                    OutlinedTextField(words, { words = it }, label = { Text("Recovery phrase") }, minLines = 4,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), modifier = Modifier.fillMaxWidth())
+                    Text("$count of 24 words", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            },
+            confirmButton = { TextButton(enabled = count == 24, onClick = { onPhrase(words) }) { Text("Recover") } },
+            dismissButton = { TextButton({ usePhrase = false }) { Text("Use passphrase") } })
+        return
+    }
     AlertDialog(onDismissRequest = onDismiss,
         title = { Text("Sync passphrase") },
         text = {
@@ -209,6 +266,7 @@ fun PassphraseDialog(onDismiss: () -> Unit, onOk: (String) -> Unit) {
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
                 OutlinedTextField(b, { b = it }, label = { Text("Repeat") }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
+                if (onPhrase != null) TextButton({ usePhrase = true }) { Text("Forgot it? Use your 24-word recovery phrase") }
             }
         },
         confirmButton = { TextButton(enabled = a.length >= 10 && a == b, onClick = { onOk(a) }) { Text("Continue") } },

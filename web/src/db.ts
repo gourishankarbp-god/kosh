@@ -135,12 +135,26 @@ export class LocalDb {
 
   /** Joins the encrypted space the phone created in Drive. */
   async connect(store: RemoteStore, passphrase: string) {
-    const metaFile = (await store.list('kosh-meta')).find(f => f.name === 'kosh-meta.json')
-    if (!metaFile) throw new Error('No Kosh data in this Google account yet. Turn on Sync in the Kosh phone app first, then connect here with the same Google account.')
-    const meta = JSON.parse(new TextDecoder().decode(await store.download(metaFile.id)))
-    const key = await deriveKey(passphrase, unb64(meta.salt))
-    const check = new TextDecoder().decode(await decrypt(key, unb64(meta.check)))
-    if (check !== CHECK_TEXT) throw new WrongPassphrase()
+    const meta = await readMeta(store)
+    return this.join(store, meta, await deriveKey(passphrase, unb64(meta.salt)))
+  }
+
+  /** Joins with the key from the 24-word recovery phrase instead of the passphrase. */
+  async connectWithKey(store: RemoteStore, raw: Uint8Array) {
+    const meta = await readMeta(store)
+    return this.join(store, meta, await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']))
+  }
+
+  /** The raw sync key, re-derived from the passphrase (the stored key is non-extractable) — for showing the recovery phrase. */
+  static async exportKey(store: RemoteStore, passphrase: string): Promise<Uint8Array> {
+    const meta = await readMeta(store)
+    const key = await deriveKey(passphrase, unb64(meta.salt), true)
+    await checkKey(key, meta)
+    return new Uint8Array(await crypto.subtle.exportKey('raw', key))
+  }
+
+  private async join(store: RemoteStore, meta: any, key: CryptoKey) {
+    await checkKey(key, meta)
     this.state.key = key
     await this.flush()
     return this.pull(store)
@@ -254,3 +268,13 @@ export class LocalDb {
 }
 
 export { REFS, b64 }
+
+async function readMeta(store: RemoteStore) {
+  const metaFile = (await store.list('kosh-meta')).find(f => f.name === 'kosh-meta.json')
+  if (!metaFile) throw new Error('No Kosh data in this Google account yet. Turn on Sync in the Kosh phone app first, then connect here with the same Google account.')
+  return JSON.parse(new TextDecoder().decode(await store.download(metaFile.id)))
+}
+async function checkKey(key: CryptoKey, meta: any) {
+  const check = new TextDecoder().decode(await decrypt(key, unb64(meta.check)))
+  if (check !== CHECK_TEXT) throw new WrongPassphrase()
+}

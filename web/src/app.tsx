@@ -5,7 +5,7 @@ import { WrongPassphrase } from './crypto'
 import { REVIEW_STATUSES, txns, budgetPcts, setAmountsHidden } from './logic'
 import { Toasts, toast } from './toast'
 
-type Sync = { store: RemoteStore; status: string; busy: boolean; needsSignIn: boolean; run: (interactive?: boolean) => Promise<void>; connect: (pass: string) => Promise<void>; clientId: string; setClientId: (s: string) => void }
+type Sync = { store: RemoteStore; status: string; busy: boolean; needsSignIn: boolean; run: (interactive?: boolean) => Promise<void>; connect: (pass: string) => Promise<void>; connectKey: (raw: Uint8Array) => Promise<void>; clientId: string; setClientId: (s: string) => void }
 const Ctx = createContext<{ db: LocalDb; sync: Sync }>(null as any)
 export const useApp = () => useContext(Ctx)
 /** Re-renders when the local data changes. */
@@ -70,6 +70,13 @@ export function App({ db }: { db: LocalDb }) {
     finally { setBusy(false) }
   }, [db, store, clientId])
 
+  const connectKey = useCallback(async (raw: Uint8Array) => {
+    setBusy(true)
+    try { await googleToken(clientId, true); const n = await db.connectWithKey(store, raw); setStatus(`Recovered · received ${n} records`); setNeeds(false) }
+    catch (e: any) { throw e instanceof WrongPassphrase ? new Error('These words are valid but belong to a different Kosh sync key.') : e }
+    finally { setBusy(false) }
+  }, [db, store, clientId])
+
   // Battery/CPU friendly: upload ~20 s after the last edit; fetch every 10 min only while this tab is visible.
   useEffect(() => {
     let t: any
@@ -80,7 +87,7 @@ export function App({ db }: { db: LocalDb }) {
     return () => { unsub(); clearInterval(poll); clearTimeout(t); document.removeEventListener('visibilitychange', vis) }
   }, [db, run])
 
-  const sync: Sync = { store, status, busy, needsSignIn, run, connect, clientId, setClientId: (s: string) => { localStorage.setItem('kosh.clientId', s.trim()); setCid(s.trim()) } }
+  const sync: Sync = { store, status, busy, needsSignIn, run, connect, connectKey, clientId, setClientId: (s: string) => { localStorage.setItem('kosh.clientId', s.trim()); setCid(s.trim()) } }
   const [route, arg] = useRoute()
   const Page = ROUTES.find(r => r[0] === route)?.[2] ?? ROUTES[0][2]
   const [help, setHelp] = useState(false)

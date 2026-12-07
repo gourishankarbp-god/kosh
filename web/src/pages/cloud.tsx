@@ -2,7 +2,11 @@ import { useEffect, useState } from 'react'
 import { useApp, useDb, go } from '../app'
 import { categories, categoryPath, fmtDay, money, monthLabel, totals, type Txn } from '../logic'
 import * as AI from '../ai'
-import { Card, Page, Field, Empty, statusLabel, sign } from './ui'
+import { LocalDb } from '../db'
+import { keyToWords, wordsToKey, splitPhrase } from '../recovery'
+import { googleToken } from '../remote'
+import { WrongPassphrase } from '../crypto'
+import { Card, Page, Field, Empty, Modal, statusLabel, sign } from './ui'
 
 // ====================================================================== Archive
 export function Archive({ arg }: { arg?: string }) {
@@ -24,20 +28,30 @@ export function Archive({ arg }: { arg?: string }) {
 export function Settings() {
   const db = useDb(); const { sync } = useApp()
   const [cid, setCid] = useState(sync.clientId); const [pass, setPass] = useState(''); const [err, setErr] = useState(''); const [name, setName] = useState(localStorage.getItem('kosh.name') ?? '')
+  const [usePhrase, setUsePhrase] = useState(false); const [phrase, setPhrase] = useState(''); const [showWords, setShowWords] = useState(false)
   const [key, setKey] = useState(''); const [model, setModel] = useState(AI.aiSettings.model); const [aiMsg, setAiMsg] = useState('')
   return <Page title="Settings & sync">
     <Card title="Sync with your phone (Google Drive)">
       <p>Your data lives encrypted in a hidden Kosh folder in your own Google Drive. This browser keeps a copy of the last 12 months (in IndexedDB) and syncs changes both ways.</p>
       <Field label="Google OAuth client ID (from your Google Cloud project)"><input value={cid} onChange={e => setCid(e.target.value)} onBlur={() => sync.setClientId(cid)} placeholder="1234-abc.apps.googleusercontent.com" /></Field>
       {!db.connected ? <>
-        <Field label="Sync passphrase (the one you set on the phone)"><input type="password" value={pass} onChange={e => setPass(e.target.value)} /></Field>
-        <button className="primary" disabled={!cid || !pass || sync.busy} onClick={async () => { setErr(''); sync.setClientId(cid); try { await sync.connect(pass); setPass('') } catch (e: any) { setErr(e.message) } }}>{sync.busy ? 'Connecting…' : 'Sign in with Google & connect'}</button>
+        {!usePhrase ? <>
+          <Field label="Sync passphrase (the one you set on the phone)"><input type="password" value={pass} onChange={e => setPass(e.target.value)} /></Field>
+          <div className="row"><button className="primary" disabled={!cid || !pass || sync.busy} onClick={async () => { setErr(''); sync.setClientId(cid); try { await sync.connect(pass); setPass('') } catch (e: any) { setErr(e.message) } }}>{sync.busy ? 'Connecting…' : 'Sign in with Google & connect'}</button>
+            <button className="link" onClick={() => setUsePhrase(true)}>Forgot the passphrase? Use your 24-word recovery phrase</button></div>
+        </> : <>
+          <Field label={`Recovery phrase (${splitPhrase(phrase).length} of 24 words, in order)`}><textarea rows={4} value={phrase} onChange={e => setPhrase(e.target.value)} autoComplete="off" spellCheck={false} /></Field>
+          <div className="row"><button className="primary" disabled={!cid || splitPhrase(phrase).length !== 24 || sync.busy} onClick={async () => { setErr(''); sync.setClientId(cid); try { await sync.connectKey(await wordsToKey(phrase)); setPhrase('') } catch (e: any) { setErr(e.message) } }}>{sync.busy ? 'Connecting…' : 'Sign in with Google & recover'}</button>
+            <button className="link" onClick={() => setUsePhrase(false)}>Use the passphrase instead</button></div>
+        </>}
       </> : <>
         <p><b>Connected.</b> {sync.status}. Pending local changes: {db.outbox.size}.</p>
         <div className="row"><button className="primary" disabled={sync.busy} onClick={() => sync.run(true)}>{sync.busy ? 'Syncing…' : 'Sync now'}</button>
           <button onClick={() => db.disconnect(false)}>Disconnect (keep data here)</button>
-          <button className="danger" onClick={() => confirm('Remove all Kosh data from this browser? Your Drive and phone keep everything.') && db.disconnect(true)}>Disconnect & clear this browser</button></div>
+          <button className="danger" onClick={() => confirm('Remove all Kosh data from this browser? Your Drive and phone keep everything.') && db.disconnect(true)}>Disconnect & clear this browser</button>
+          <button onClick={() => setShowWords(true)}>Show recovery phrase</button></div>
       </>}
+      {showWords && <RecoveryWords onClose={() => setShowWords(false)} />}
       {err && <p className="err">{err}</p>}
       <p className="muted">Battery and data: uploads happen 20 seconds after your last edit; new data is fetched when you return to this tab and every 10 minutes only while it is visible.</p>
     </Card>
@@ -56,4 +70,27 @@ export function Settings() {
         <li>The AI assistant only receives masked text or totals, and AI findings always wait for your approval.</li><li>Every change to a transaction is kept in an audit log.</li></ul>
     </Card>
   </Page>
+}
+
+/** Asks for the passphrase again (the browser's stored key cannot be read back), then shows the 24 words. */
+function RecoveryWords({ onClose }: { onClose: () => void }) {
+  const { sync } = useApp()
+  const [pass, setPass] = useState(''); const [words, setWords] = useState<string[] | null>(null); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false)
+  const reveal = async () => {
+    setBusy(true); setErr('')
+    try { await googleToken(sync.clientId, true); setWords(await keyToWords(await LocalDb.exportKey(sync.store, pass))); setPass('') }
+    catch (e: any) { setErr(e instanceof WrongPassphrase ? 'That passphrase is not the sync passphrase.' : e.message) } finally { setBusy(false) }
+  }
+  return <Modal title="Recovery phrase" onClose={onClose}>
+    {!words ? <>
+      <p>Enter your sync passphrase to see the 24 words that unlock your synced data if the passphrase is ever forgotten. You can also see them on the phone under Sync &amp; archive.</p>
+      <Field label="Sync passphrase"><input type="password" autoFocus value={pass} onChange={e => setPass(e.target.value)} onKeyDown={e => e.key === 'Enter' && pass && reveal()} /></Field>
+      {err && <p className="err">{err}</p>}
+      <footer><span className="grow" /><button className="primary" disabled={!pass || busy} onClick={reveal}>{busy ? 'Checking…' : 'Show words'}</button></footer>
+    </> : <>
+      <p>Write these on paper, in order, and keep them safe. <b>Anyone with these words can read your Kosh data.</b> Never type them anywhere except Kosh.</p>
+      <ol className="words">{words.map((w, i) => <li key={i}>{w}</li>)}</ol>
+      <footer><span className="grow" /><button className="primary" onClick={onClose}>Done</button></footer>
+    </>}
+  </Modal>
 }

@@ -53,6 +53,18 @@ class SyncEngineTest {
     private fun sms(body: String) = RawInput(CaptureSource.SMS, "VM-HDFCBK-S", body, System.currentTimeMillis())
     private fun hdfc(amount: String, to: String, ref: String) = sms("Sent Rs.$amount\nFrom HDFC Bank A/C *4821\nTo $to\nOn ${today.format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yy"))}\nRef $ref\nNot You?")
 
+    @Test fun recoveryPhraseJoinsWithoutThePassphrase() = runBlocking {
+        val phone = device("phone"); val other = device("other")
+        phone.repo.ingest(hdfc("250.00", "SWIGGY", "432112345678"))
+        phone.sync.setup("correct horse")
+        val words = RecoveryPhrase.fromKey(phone.state.key!!)
+        assertEquals(SyncEngine.SetupResult.JoinedExisting, other.sync.setupWithKey(RecoveryPhrase.toKey(words.joinToString(" "))))
+        assertEquals(25_000L, other.db.transactions().all().single().amountPaise)
+        // Valid words of a different key are refused like a wrong passphrase.
+        val stranger = device("stranger")
+        try { stranger.sync.setupWithKey(ByteArray(32)); fail() } catch (e: SyncCrypto.WrongPassphrase) { }
+    }
+
     @Test fun twoDevicesConvergeWithEditsAndDeletes() = runBlocking {
         val phone = device("phone"); val web = device("web")
         phone.repo.ingest(hdfc("250.00", "SWIGGY", "432112345678"))
