@@ -15,14 +15,21 @@ export const METHODS = ['UPI', 'CARD', 'NETBANKING', 'NEFT', 'IMPS', 'RTGS', 'AT
 export const REVIEW_STATUSES = ['PENDING_VERIFICATION', 'NEEDS_REVIEW', 'SUSPECTED_DUPLICATE']
 
 // ---------------------------------------------------------------- money & dates
-export function money(paise: number, opts: { paise?: boolean } = {}): string {
+/** Privacy mode: every amount on screen shows as "₹ ••••" (for use in public). Data and exports are unchanged. */
+export const MASKED = '₹ ••••'
+let amountsHidden = false
+export const setAmountsHidden = (b: boolean) => { amountsHidden = b }
+export const areAmountsHidden = () => amountsHidden
+export function money(paise: number, opts: { paise?: boolean; raw?: boolean } = {}): string {
+  if (amountsHidden && !opts.raw) return MASKED
   const neg = paise < 0; const abs = Math.abs(paise)
   const rupees = Math.floor(abs / 100); const p = abs % 100
   const s = String(rupees); const last3 = s.slice(-3); const rest = s.slice(0, -3)
   const grouped = rest ? rest.replace(/\B(?=(\d{2})+(?!\d))/g, ',') + ',' + last3 : last3
   return `${neg ? '−' : ''}₹${grouped}${opts.paise === false || p === 0 ? '' : '.' + String(p).padStart(2, '0')}`
 }
-export function compact(paise: number): string {
+export function compact(paise: number, opts: { raw?: boolean } = {}): string {
+  if (amountsHidden && !opts.raw) return MASKED
   const r = paise / 100; const a = Math.abs(r)
   const t = (v: number) => (Math.round(v * 10) / 10).toString()
   return (r < 0 ? '−' : '') + (a >= 1e7 ? `₹${t(a / 1e7)}Cr` : a >= 1e5 ? `₹${t(a / 1e5)}L` : a >= 1e3 ? `₹${t(a / 1e3)}K` : `₹${Math.round(a)}`)

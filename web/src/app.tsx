@@ -2,7 +2,7 @@ import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useM
 import type { LocalDb } from './db'
 import { DriveStore, googleToken, hasToken, forgetToken, AuthRequired, type RemoteStore } from './remote'
 import { WrongPassphrase } from './crypto'
-import { REVIEW_STATUSES, txns, budgetPcts } from './logic'
+import { REVIEW_STATUSES, txns, budgetPcts, setAmountsHidden } from './logic'
 import { Toasts, toast } from './toast'
 
 type Sync = { store: RemoteStore; status: string; busy: boolean; needsSignIn: boolean; run: (interactive?: boolean) => Promise<void>; connect: (pass: string) => Promise<void>; clientId: string; setClientId: (s: string) => void }
@@ -90,6 +90,10 @@ export function App({ db }: { db: LocalDb }) {
   const group = groupOf(route)
   const [lastIn, setLastIn] = useState<Record<string, string>>({})
   useEffect(() => { setLastIn(l => l[group.id] === route ? l : { ...l, [group.id]: route }) }, [group.id, route])
+  const [hidden, setHidden] = useState(localStorage.getItem('kosh.privacy') === '1')
+  setAmountsHidden(hidden)
+  const togglePrivacy = useCallback(() => setHidden(h => { localStorage.setItem('kosh.privacy', h ? '0' : '1'); return !h }), [])
+  useEffect(() => { addEventListener('kosh:privacy', togglePrivacy); return () => removeEventListener('kosh:privacy', togglePrivacy) }, [togglePrivacy])
   const [theme, setTheme] = useState(localStorage.getItem('kosh.theme') || 'system')
   useEffect(() => { document.documentElement.dataset.theme = theme; localStorage.setItem('kosh.theme', theme) }, [theme])
 
@@ -97,7 +101,8 @@ export function App({ db }: { db: LocalDb }) {
     <Ctx.Provider value={{ db, sync }}>
       <div className="shell">
         <nav className="side">
-          <div className="brand">Kosh</div>
+          <div className="brand">Kosh<button className={'eye' + (hidden ? ' on' : '')} onClick={togglePrivacy} aria-pressed={hidden}
+            title={hidden ? 'Show amounts (.)' : 'Hide amounts (.)'} aria-label={hidden ? 'Show amounts' : 'Hide amounts'}>{hidden ? <EyeOff /> : <Eye />}</button></div>
           {GROUPS.map(g => <a key={g.id} href={'#/' + (g.id === group.id ? route : lastIn[g.id] ?? g.routes[0])} className={g.id === group.id ? 'on' : ''}>{g.label}{g.routes.includes('review') && <ReviewBadge />}</a>)}
           <div className="side-foot">
             <button className="link" onClick={() => setTheme(theme === 'dark' ? 'light' : theme === 'light' ? 'system' : 'dark')}>Theme: {theme}</button>
@@ -109,7 +114,7 @@ export function App({ db }: { db: LocalDb }) {
           {db.connected && needsSignIn && <div className="banner">Signed out of Google — <button onClick={() => run(true)}>Sign in & sync</button></div>}
           {DEMO && <div className="banner">Demo data — changes are not saved. Remove ?demo from the address to use your own data.</div>}
           {!DEMO && !db.connected && route !== 'settings' && <div className="banner">Not connected yet. <a href="#/settings">Connect to your phone's data</a> (Google Drive + your sync passphrase).</div>}
-          <div key={route + (arg ?? '')} className="page-anim"><Suspense fallback={<p className="muted">Loading…</p>}><Page arg={arg} /></Suspense></div>
+          <div key={route + (arg ?? '') + (hidden ? ':h' : '')} className="page-anim"><Suspense fallback={<p className="muted">Loading…</p>}><Page arg={arg} /></Suspense></div>
         </main>
         <Toasts />
         {adding && <Suspense fallback={null}><NewTxn onClose={() => setAdding(false)} /></Suspense>}
@@ -161,3 +166,6 @@ function ShortcutHelp({ onClose }: { onClose: () => void }) {
   return <div className="modal-bg" onMouseDown={e => e.target === e.currentTarget && onClose()}><div className="modal"><header><h3>Keyboard shortcuts</h3><button className="link" onClick={onClose}>✕</button></header>
     <table className="tbl"><tbody>{rows.map(([k, l]) => <tr key={k}><td><kbd>{k}</kbd></td><td>{l}</td></tr>)}</tbody></table></div></div>
 }
+
+const Eye = () => <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z" /><circle cx="12" cy="12" r="3" /></svg>
+const EyeOff = () => <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2"><path d="M17.9 17.9A10.4 10.4 0 0 1 12 19C5 19 1 12 1 12a18.5 18.5 0 0 1 5.1-5.9M9.9 4.2A9.1 9.1 0 0 1 12 4c7 0 11 7 11 7a18.6 18.6 0 0 1-2.2 3.2M14.1 14.1a3 3 0 1 1-4.2-4.2M1 1l22 22" /></svg>

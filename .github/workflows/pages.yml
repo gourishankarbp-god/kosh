@@ -14,7 +14,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm, cache-dependency-path: web/package-lock.json }
       - run: npm ci
-      - run: npx vitest run test/web.test.ts
+      - run: npx vitest run test/web.test.ts test/features.test.ts
       - run: npm run build
       - uses: actions/upload-pages-artifact@v3
         with: { path: web/dist }

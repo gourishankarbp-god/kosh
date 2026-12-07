@@ -103,3 +103,9 @@ button { transition: background .15s, transform .1s, box-shadow .15s } button:ac
 .loan-empty { text-align: center; padding: 32px 20px } .loan-empty h3 { margin: 0 0 6px }
 .closed-list { display: flex; flex-direction: column } .closed-row { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line) } .closed-row:last-child { border: 0 }
 .stat small { margin-top: 2px }
+
+/* privacy toggle + shortcuts */
+.brand { display: flex; align-items: center; justify-content: space-between; gap: 8px }
+.eye { border: 0; background: transparent; color: var(--muted, #888); padding: 4px; border-radius: 8px; cursor: pointer; line-height: 0 }
+.eye:hover, .eye.on { color: var(--brand); background: var(--chip) }
+kbd { font: 12px ui-monospace, monospace; padding: 2px 6px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; background: var(--card) }
