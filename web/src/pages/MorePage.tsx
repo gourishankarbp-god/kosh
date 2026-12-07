@@ -17,14 +17,45 @@ import { toast } from '../toast'
 
 import { Card, Stat, Page, Modal, Field, Bar, BudgetImpact, Empty, MonthSwitch, CategorySelect, AccountSelect, typeLabel, statusLabel, sign, TxnTable } from './ui'
 import { TxnEditor } from './editor'
+import { applyMapping, guessMapping, readGrid, type Mapping } from '../statement'
+import { DEFAULT_TAX, TAX_SECTIONS } from '../v2'
 // ====================================================================== Import
+const MAP_FIELDS: [keyof Mapping, string, boolean][] = [['date', 'Date', true], ['desc', 'Description / narration', true], ['debit', 'Debit (money out)', false], ['credit', 'Credit (money in)', false],
+  ['amount', 'Single amount column', false], ['drcr', 'Dr/Cr column', false], ['ref', 'Reference no.', false], ['balance', 'Balance (shown only)', false]]
+/** Step 2 of the import wizard: which column is which, with a live preview. */
+function ColumnMapper({ grid, map, onChange }: { grid: unknown[][]; map: Mapping; onChange: (m: Mapping) => void }) {
+  const head = (grid[map.headerRow] ?? []).map((c, i) => String(c ?? '').trim() || `Column ${i + 1}`)
+  const width = Math.max(...grid.slice(0, 50).map(r => r.length))
+  const names = Array.from({ length: width }, (_, i) => head[i] ?? `Column ${i + 1}`)
+  return <div className="mapper">
+    <Field label="Row with the column names"><select value={map.headerRow} onChange={e => onChange({ ...map, headerRow: Number(e.target.value) })}>
+      {grid.slice(0, 40).map((r, i) => <option key={i} value={i}>Row {i + 1}: {r.map(c => String(c ?? '')).filter(Boolean).join(' | ').slice(0, 80)}</option>)}</select></Field>
+    <div className="grid2">{MAP_FIELDS.map(([k, label, req]) => <Field key={k} label={label + (req ? ' *' : '')}><select value={map[k]} onChange={e => onChange({ ...map, [k]: Number(e.target.value) })}>
+      <option value={-1}>— none —</option>{names.map((n, i) => <option key={i} value={i}>{n}</option>)}</select></Field>)}</div>
+    <small className="muted">Needs a date, a description and either Debit/Credit columns or one Amount column (with Dr/Cr, a minus sign or "Cr" after credits).</small>
+  </div>
+}
+
+/** Income-tax section for the tax export; saved straight away (category_tax). Built-in suggestion shown when not set. */
+function TaxSelect({ id }: { id: string }) {
+  const db = useDb(); const own = db.get('category_tax', id)
+  return <Field label="Tax section (for the tax export)"><select value={own ? own.section || 'none' : ''} onChange={e => {
+    const v = e.target.value; if (!v) db.remove('category_tax', id); else db.put('category_tax', { categoryId: id, section: v === 'none' ? '' : v })
+  }}><option value="">{DEFAULT_TAX[id] ? `Suggested: ${DEFAULT_TAX[id]}` : 'Same as main category / none'}</option><option value="none">Not deductible</option>{TAX_SECTIONS.map(x => <option key={x} value={x}>{x}</option>)}</select></Field>
+}
+
 export function Import() {
   const db = useDb()
   const [rows, setRows] = useState<StmtRow[] | null>(null); const [acct, setAcct] = useState<string | null>(null); const [msg, setMsg] = useState(''); const [pw, setPw] = useState(''); const [file, setFile] = useState<File | null>(null)
   const [shot, setShot] = useState<Partial<Txn> | null>(null)
+  const [grid, setGrid] = useState<unknown[][] | null>(null); const [map, setMap] = useState<Mapping | null>(null); const [mapping, setMapping] = useState(false)
+  const remap = (m: Mapping) => { setMap(m); if (grid) setRows(applyMapping(grid, m)) }
   const load = async (f: File, password?: string) => {
-    setFile(f); setMsg('Reading…'); setRows(null)
-    try { const r = await readStatement(f, password); setRows(r); setMsg(r.length ? '' : 'No transactions found in this file. If it is a scanned PDF, download the CSV/Excel version from net banking instead.') }
+    setFile(f); setMsg('Reading…'); setRows(null); setGrid(null); setMap(null); setMapping(false)
+    try {
+      const g = await readGrid(f)
+      if (g) { setGrid(g); const m = guessMapping(g); setMap(m ?? { headerRow: 0, date: -1, desc: -1, debit: -1, credit: -1, amount: -1, drcr: -1, ref: -1, balance: -1 }); if (!m) { setMapping(true); setMsg('Kosh could not recognise the columns. Tell it which column is which below.'); return } }
+      const r = await readStatement(f, password); setRows(r); setMsg(r.length ? '' : 'No transactions found in this file. If it is a scanned PDF, download the CSV/Excel version from net banking instead.') }
     catch (e: any) { setMsg(e?.name === 'PasswordException' ? 'This PDF is password-protected. Enter its password (often your customer ID or date of birth) and read again.' : 'Could not read: ' + e.message) }
   }
   const run = async () => {
@@ -104,6 +135,7 @@ export function Categories() {
     {edit && <Modal title={edit.c ? 'Edit category' : edit.parent ? `New subcategory of ${edit.parent.name}` : 'New category'} onClose={() => setEdit(null)}>
       <Field label="Name"><input autoFocus value={edit.name} onChange={e => setEdit({ ...edit, name: e.target.value })} /></Field>
       <label className="check"><input type="checkbox" checked={edit.fixed} onChange={e => setEdit({ ...edit, fixed: e.target.checked })} /> Fixed / recurring cost (rent, bills, insurance, EMIs)</label>
+      {edit.c && edit.c.kind !== 'TRANSFER' && <TaxSelect id={edit.c.id} />}
       {edit.c && <label className="check"><input type="checkbox" checked={edit.hidden} onChange={e => setEdit({ ...edit, hidden: e.target.checked })} /> Hide from pickers (existing transactions keep it)</label>}
       {edit.c && used.get(edit.c.id) ? <p className="muted">{used.get(edit.c.id)} transaction(s) use this category.</p> : null}
       <footer><span className="grow" /><button className="primary" onClick={saveCat}>Save</button></footer>

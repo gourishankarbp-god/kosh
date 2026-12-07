@@ -17,6 +17,7 @@ import { toast } from '../toast'
 
 import { Card, Stat, Page, Modal, Field, Bar, BudgetImpact, Empty, MonthSwitch, CategorySelect, AccountSelect, typeLabel, statusLabel, sign, TxnTable } from './ui'
 import { TxnEditor } from './editor'
+import { runway } from '../v2'
 // ====================================================================== Home
 export function Home() {
   const db = useDb(); const cats = categories(db)
@@ -46,6 +47,10 @@ export function Home() {
           <div className="kv"><span>Cash in hand</span><b>{money(ms.cash, { paise: false })}</b></div>
           <div className="kv"><span>Credit cards owed</span><b>{money(ms.cards, { paise: false })}</b></div>
           <a href="#/accounts" className="small">Accounts →</a>
+        </Card>
+        <Card title="Runway">{(() => { const r = runway(db); return <>
+          {r.points.map(p => <div key={p.days} className="kv"><span>In {p.days === 365 ? 'a year' : p.days + ' days'}</span><b className={p.balance < 0 ? 'neg' : ''}>{money(p.balance, { paise: false })}</b></div>)}
+          <small className="muted">From {money(r.start, { paise: false })} today (cards' dues taken off), your recurring bills and income, and day-to-day spending of about {money(r.dailySpend, { paise: false })} a day (last 90 days).{r.zeroInDays != null ? ` At this rate money runs short in ${r.zeroInDays} days.` : ''}</small></> })()}
         </Card>
         {openLoans.length > 0 && <Card title="Lent & borrowed" actions={<a href="#/loans">Loans →</a>}>
           {owedToMe > 0 && <div className="kv"><span>Owed to you ({openLoans.filter(l => l.kind === 'LENT' && l.pending > 0).length})</span><b>{money(owedToMe, { paise: false })}</b></div>}

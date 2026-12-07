@@ -17,6 +17,7 @@ import { toast } from '../toast'
 
 import { Card, Stat, Page, Modal, Field, Bar, BudgetImpact, Empty, MonthSwitch, CategorySelect, AccountSelect, typeLabel, statusLabel, sign, TxnTable } from './ui'
 import { TxnEditor } from './editor'
+import { linkToLoan, suggestLoan } from '../v2'
 // ====================================================================== Transactions (search & filters)
 export function Transactions() {
   const db = useDb()
@@ -41,7 +42,7 @@ export function Transactions() {
     <div className="filters">
       <Field label="From"><input type="date" value={f.from} onChange={e => set({ from: e.target.value })} /></Field>
       <Field label="To"><input type="date" value={f.to} onChange={e => set({ to: e.target.value })} /></Field>
-      <Field label="Search merchant, note, reference"><input value={f.q} onChange={e => set({ q: e.target.value })} placeholder="e.g. swiggy" /></Field>
+      <Field label="Search merchant, note, reference"><input data-search value={f.q} onChange={e => set({ q: e.target.value })} placeholder="e.g. swiggy" /></Field>
       <Field label="Min ₹"><input inputMode="decimal" value={f.min} onChange={e => set({ min: e.target.value })} /></Field>
       <Field label="Max ₹"><input inputMode="decimal" value={f.max} onChange={e => set({ max: e.target.value })} /></Field>
       <Field label="Category"><CategorySelect value={f.category} onChange={v => set({ category: v })} /></Field>
@@ -59,24 +60,47 @@ export function Transactions() {
 // ====================================================================== Review
 export function Review() {
   const db = useDb()
-  const list = txns(db).filter(t => REVIEW_STATUSES.includes(t.status)).sort((a, b) => b.dateMillis - a.dateMillis)
+  const all = txns(db).filter(t => REVIEW_STATUSES.includes(t.status)).sort((a, b) => b.dateMillis - a.dateMillis)
+  const dups = all.filter(t => t.status === 'SUSPECTED_DUPLICATE' && t.linkedTxnId && db.get<Txn>('transactions', t.linkedTxnId))
+  const list = all.filter(t => !dups.includes(t))
   const [sel, setSel] = useState<Set<string>>(new Set())
   const [open, setOpen] = useState<string | null>(null)
   const cats = categories(db)
   const setStatus = (ids: string[], status: string) => { ids.forEach(id => { db.put('transactions', { status, updatedAt: Date.now() }, id); db.put('audit_log', { transactionId: id, at: Date.now(), action: 'STATUS_' + status, before: null, after: null }) }); setSel(new Set()) }
   return <Page title="Review" actions={sel.size > 0 && <><button onClick={() => setStatus([...sel], 'REJECTED')}>Reject {sel.size}</button><button className="primary" onClick={() => setStatus([...sel], 'POSTED')}>Approve {sel.size}</button></>}>
     <p className="muted">"Check" = 80–94% confident, "Review" = below 80% or read by AI, "Duplicate?" = may be a copy of another entry. None of these count in totals until approved.</p>
-    {!list.length ? <Empty>Nothing to review. 🎉</Empty> : <Card>
+    {dups.length > 0 && <Card title={`Possible duplicates (${dups.length})`}>
+      <p className="muted">Each pair was captured twice — for example by SMS and again from a statement. Merge keeps one entry with both sources.</p>
+      {dups.map(d => { const o = db.get<Txn>('transactions', d.linkedTxnId!)!; const row = (x: Txn) => <div className="dupcol">
+        <div className={'amt big ' + x.type}>{sign(x)}{money(x.amountPaise)}</div><div>{fmtDay(x.dateMillis)} · {accountLabel(db, x.accountId)}</div>
+        <div>{x.merchantName ?? '—'}</div><small className="muted">{x.sources.toLowerCase().replace(/,/g, ' + ')}{x.reference ? ' · ref ' + x.reference : ''}</small></div>
+        return <div key={d.uid} className="dup"><div><small className="muted">New</small>{row(d)}</div><div><small className="muted">Already saved</small>{row(o)}</div>
+          <div className="dupact">
+            <button className="primary" onClick={() => mergeDuplicate(d, o)}>Merge</button>
+            <button onClick={() => setStatus([d.uid], 'POSTED')}>Keep both</button>
+            <button className="link" onClick={() => setStatus([d.uid], 'REJECTED')}>Discard new</button></div></div> })}
+    </Card>}
+    {!list.length ? (!dups.length && <Empty>Nothing to review. 🎉</Empty>) : <Card>
       <table className="tbl"><thead><tr><th><input type="checkbox" checked={sel.size === list.length} onChange={e => setSel(e.target.checked ? new Set(list.map(t => t.uid)) : new Set())} /></th><th>Date</th><th>Merchant</th><th>Category</th><th>Why</th><th className="r">Amount</th><th /></tr></thead>
         <tbody>{list.map(t => <tr key={t.uid}>
           <td><input type="checkbox" checked={sel.has(t.uid)} onChange={e => { const s = new Set(sel); e.target.checked ? s.add(t.uid) : s.delete(t.uid); setSel(s) }} /></td>
           <td>{fmtDay(t.dateMillis)}</td><td>{t.merchantName ?? '—'}<br /><small className="muted">{accountLabel(db, t.accountId)}</small></td><td>{categoryPath(t.categoryId, cats)}</td>
-          <td><span className={'pill ' + t.status}>{statusLabel(t.status)}</span> <small>{t.confidence}%</small>{t.linkedTxnId && <small> · see {fmtDay(db.get<Txn>('transactions', t.linkedTxnId)?.dateMillis ?? 0)}</small>}</td>
+          <td><span className={'pill ' + t.status}>{statusLabel(t.status)}</span> <small>{t.confidence}%</small>{t.linkedTxnId && <small> · see {fmtDay(db.get<Txn>('transactions', t.linkedTxnId)?.dateMillis ?? 0)}</small>}
+            {(() => { const l = suggestLoan(db, t); return l && <div><button className="chip" onClick={() => { linkToLoan(db, t.uid, l.uid); setStatus([t.uid], 'POSTED') }}>{l.bank === 'Borrowed' ? 'Repayment to' : 'Money from'} {l.name.replace(/^(Lent|Borrowed) · /, '')}? Link</button></div> })()}</td>
           <td className={'r amt ' + t.type}>{sign(t)}{money(t.amountPaise)}</td>
           <td className="nowrap"><button onClick={() => setStatus([t.uid], 'POSTED')}>{t.status === 'SUSPECTED_DUPLICATE' ? 'Keep both' : 'Approve'}</button> <button onClick={() => setOpen(t.uid)}>Edit</button> <button className="link" onClick={() => setStatus([t.uid], 'REJECTED')}>Reject</button></td>
         </tr>)}</tbody></table></Card>}
     {open && <TxnEditor uid={open} onClose={() => setOpen(null)} />}
   </Page>
+  /** Same as the phone's "confirm duplicate": the new entry is rejected and its source is added to the one already saved. */
+  function mergeDuplicate(dup: Txn, orig: Txn) {
+    const now = Date.now()
+    const merged = { sources: [...new Set([...orig.sources.split(','), ...dup.sources.split(',')])].join(','), reference: orig.reference ?? dup.reference, updatedAt: now }
+    db.put('transactions', merged, orig.uid)
+    db.put('audit_log', { transactionId: orig.uid, at: now, action: 'MERGED', before: JSON.stringify(orig), after: JSON.stringify({ ...orig, ...merged }) })
+    db.rows('raw_messages').filter(r => r.transactionId === dup.uid).forEach(r => db.put('raw_messages', { transactionId: orig.uid, outcome: 'MERGED' }, r.uid))
+    setStatus([dup.uid], 'REJECTED')
+  }
 }
 
 // ====================================================================== Accounts

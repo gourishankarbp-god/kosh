@@ -17,8 +17,9 @@ import { toast } from '../toast'
 
 import { Card, Stat, Page, Modal, Field, Bar, BudgetImpact, Empty, MonthSwitch, CategorySelect, AccountSelect, typeLabel, statusLabel, sign, TxnTable } from './ui'
 import { TxnEditor } from './editor'
+import { taxSectionOf, runway } from '../v2'
 // ====================================================================== Reports
-const REPORTS = ['Monthly', 'Annual', 'Category', 'Merchant', 'Income', 'Cash', 'Transfers', 'LIC & insurance premiums', 'Bond instalments'] as const
+const REPORTS = ['Monthly', 'Annual', 'Category', 'Merchant', 'Income', 'Cash', 'Transfers', 'LIC & insurance premiums', 'Bond instalments', 'Tax'] as const
 export function Reports() {
   const db = useDb(); const cats = categories(db)
   const [kind, setKind] = useState<typeof REPORTS[number]>('Monthly')
@@ -52,6 +53,9 @@ export function Reports() {
     case 'Transfers': head = ['Date', 'Kind', 'From', 'To', 'Amount']; money_cols = new Set([4])
       rows = inRange.filter(t => t.type === 'TRANSFER').sort((a, b) => a.dateMillis - b.dateMillis).map(t => [istDate(t.dateMillis), categoryPath(t.categoryId, cats), accountLabel(db, t.accountId), t.toAccountId ? accountLabel(db, t.toAccountId) : (t.merchantName ?? '—'), t.amountPaise]); break
     case 'LIC & insurance premiums': head = ['Date', 'Policy', 'Kind', 'Amount']; money_cols = new Set([3]); rows = premium(['LIC', 'INSURANCE'], ['investments.lic', 'insurance']); break
+    case 'Tax': head = ['Date', 'Tax section', 'Category', 'Payee / payer', 'Amount']; money_cols = new Set([4])
+      rows = inRange.filter(t => t.type !== 'TRANSFER').map(t => ({ t, sec: taxSectionOf(db, t.categoryId) })).filter(x => x.sec).sort((a, b) => a.t.dateMillis - b.t.dateMillis)
+        .map(({ t, sec }) => [istDate(t.dateMillis), sec!, categoryPath(t.categoryId, cats), t.merchantName ?? '', t.amountPaise]); break
     case 'Bond instalments': head = ['Date', 'Bond', 'Kind', 'Amount']; money_cols = new Set([3]); rows = premium(['BOND'], ['investments.bonds']); break
   }
   const total = kind === 'Annual' ? [] : head.map((_, i) => money_cols.has(i) ? rows.reduce((s, r) => s + (Number(r[i]) || 0), 0) : null)
@@ -64,6 +68,8 @@ export function Reports() {
       <Field label="Financial year"><select value={fy} onChange={e => { setFy(Number(e.target.value)); setPeriod('fy') }}>{years.map(y => <option key={y} value={y}>{fyLabel(y)}</option>)}</select></Field>
       {kind !== 'Monthly' && <Field label="Period"><select value={period} onChange={e => setPeriod(e.target.value)}><option value="fy">Whole year (Apr–Mar)</option>{months.filter(m => m <= thisMonth()).map(m => <option key={m} value={m}>{monthLabel(m)}</option>)}</select></Field>}
     </div>}
+    {kind === 'Tax' && <><p className="muted">Payments under tax sections (80C LIC/life insurance, 80D health insurance, HRA rent, 80TTA interest…) for your CA. Set or change a category's section under Manage › Categories & rules. This lists what Kosh saw — check limits and proofs with your CA.</p>
+      <div className="stats">{[...rows.reduce((m, r) => m.set(String(r[1]), (m.get(String(r[1])) ?? 0) + Number(r[4])), new Map<string, number>())].map(([k, v]) => <Stat key={k} label={k} value={money(v, { paise: false })} />)}</div></>}
     {['Category', 'Merchant', 'Income', 'Transfers'].includes(kind) && from < monthRange(firstKeptMonth())[0] && <p className="muted">Months before {monthLabel(firstKeptMonth())} are archived; item-level reports cover only months kept here (totals reports include archived months).</p>}
     <Card>{!rows.length ? <Empty>Nothing in this period.</Empty> : <table className="tbl"><thead><tr>{head.map((h, i) => <th key={h} className={money_cols.has(i) ? 'r' : ''}>{h}</th>)}</tr></thead>
       <tbody>{rows.map((r, j) => <tr key={j}>{r.map((v, i) => <td key={i} className={money_cols.has(i) ? 'r' : ''}>{money_cols.has(i) ? money(Number(v)) : v}</td>)}</tr>)}</tbody>

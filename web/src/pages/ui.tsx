@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useApp, useDb, go } from '../app'
 import type { LocalDb, Row } from '../db'
 import { firstKeptMonth, istMonth } from '../db'
@@ -26,7 +26,21 @@ export const Page = ({ title, children, actions }: { title: string; children: Re
 )
 export function Modal({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
   useEffect(() => { const f = (e: KeyboardEvent) => e.key === 'Escape' && onClose(); addEventListener('keydown', f); return () => removeEventListener('keydown', f) }, [onClose])
-  return <div className="modal-bg" onMouseDown={e => e.target === e.currentTarget && onClose()}><div className={'modal' + (wide ? ' wide' : '')}><header><h3>{title}</h3><button className="link" onClick={onClose}>✕</button></header>{children}</div></div>
+  const ref = useRef<HTMLDivElement>(null)
+  // On phones the dialog is a bottom sheet: drag it down to close; let go early and it springs back.
+  const drag = useRef<{ y: number; t: number; dy: number } | null>(null)
+  const down = (e: React.PointerEvent) => {
+    const el = ref.current; if (!el || innerWidth > 700 || el.scrollTop > 0 || (e.target as HTMLElement).closest('input, select, textarea, button, a, label')) return
+    drag.current = { y: e.clientY, t: performance.now(), dy: 0 }; el.classList.add('dragging'); el.classList.remove('settle'); el.setPointerCapture(e.pointerId)
+  }
+  const move = (e: React.PointerEvent) => { const d = drag.current; if (!d || !ref.current) return; d.dy = Math.max(0, e.clientY - d.y); ref.current.style.transform = `translateY(${d.dy < 0 ? d.dy / 3 : d.dy}px)` }
+  const up = () => {
+    const d = drag.current, el = ref.current; drag.current = null; if (!d || !el) return
+    el.classList.remove('dragging'); const v = d.dy / Math.max(1, performance.now() - d.t)
+    if (d.dy > el.offsetHeight * 0.35 || v > 0.8) { el.classList.add('settle'); el.style.transform = 'translateY(105%)'; setTimeout(onClose, 220) }
+    else { el.classList.add('settle'); el.style.transform = '' }
+  }
+  return <div className="modal-bg" onMouseDown={e => e.target === e.currentTarget && onClose()}><div ref={ref} className={'modal' + (wide ? ' wide' : '')} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}><header><h3>{title}</h3><button className="link" onClick={onClose}>✕</button></header>{children}</div></div>
 }
 export const Field = ({ label, children }: { label: string; children: ReactNode }) => <label className="field"><span>{label}</span>{children}</label>
 export const Bar = ({ pct, warn, ok }: { pct: number; warn?: boolean; ok?: boolean }) => <div className="bar"><i style={{ width: Math.min(100, pct) + '%' }} className={ok ? '' : warn || pct >= 100 ? 'warn' : pct >= 80 ? 'amber' : ''} /></div>

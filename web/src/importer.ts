@@ -75,3 +75,24 @@ export function extract(text: string) {
   const payee = text.match(/(?:paid to|sent to|to:?|payment to)\s+([A-Za-z][A-Za-z0-9 .&'-]{1,40})/i)?.[1]?.trim() ?? null
   return { amountPaise, date, payee }
 }
+
+/**
+ * Receipt / bill text (from a photo): the grand total, the bill date and the shop name (first line with letters).
+ * Same rules as the phone (engine/ReceiptParser.kt).
+ */
+export function extractReceipt(text: string): { amountPaise: number | null; date: string | null; merchant: string | null } {
+  const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean)
+  const num = (s: string) => { const m = s.match(/(\d{1,3}(?:,\d{2,3})*(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)\s*$/); return m ? Math.round(Number(m[1].replace(/,/g, '')) * 100) : null }
+  let amountPaise: number | null = null
+  for (const re of [/\b(grand\s*total|net\s*(amount|payable)|amount\s*(due|payable)|total\s*amount|bill\s*amount)\b/i, /\btotal\b/i]) {
+    const hits = lines.filter(l => re.test(l) && !/sub\s*-?\s*total|total\s*(qty|items?)/i.test(l)).map(num).filter((v): v is number => !!v)
+    if (hits.length) { amountPaise = Math.max(...hits); break }
+  }
+  if (!amountPaise) amountPaise = extract(text).amountPaise
+  const d = text.match(/\b(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})\b/)
+  let date: string | null = null
+  if (d) { const y = d[3].length === 2 ? '20' + d[3] : d[3]; const mo = Number(d[2]), da = Number(d[1]); if (mo >= 1 && mo <= 12 && da >= 1 && da <= 31) date = `${y}-${String(mo).padStart(2, '0')}-${String(da).padStart(2, '0')}` }
+  date = date ?? extract(text).date
+  const merchant = lines.find(l => /[A-Za-z]{3,}/.test(l) && !/(tax\s*invoice|invoice|bill|receipt|gst|phone|tel|date|cash\s*memo)/i.test(l))?.replace(/[^A-Za-z0-9 &.'-]/g, '').trim().slice(0, 40) || null
+  return { amountPaise, date, merchant }
+}

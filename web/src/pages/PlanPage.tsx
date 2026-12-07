@@ -17,6 +17,7 @@ import { toast } from '../toast'
 
 import { Card, Stat, Page, Modal, Field, Bar, BudgetImpact, Empty, MonthSwitch, CategorySelect, AccountSelect, typeLabel, statusLabel, sign, TxnTable } from './ui'
 import { TxnEditor } from './editor'
+import { budgetTree, monthCalendar, loanDueRule, setLoanDue, type BudgetNode } from '../v2'
 // ====================================================================== Budgets
 export function Budgets() {
   const db = useDb(); const now = thisMonth(); const [ym, setYm] = useState(now)
@@ -30,11 +31,16 @@ export function Budgets() {
   const clash = cat && cat !== edit?.uid ? db.get('budgets', cat) : null
   const choices = budgetStartChoices(now)
   const startOptions = edit?.startMonth && edit.startMonth < now ? [edit.startMonth, ...choices] : choices
+  const BudgetRowView = (b: any) => <div key={b.uid} className="budget" onClick={() => open(b)}><div className="kv"><b>{b.name}{b.startMonth === ym && ym !== now && <small className="muted"> · starts this month</small>}</b><span>{money(b.spent, { paise: false })} of {money(b.available, { paise: false })}{b.available > b.monthlyLimitPaise && <small> (incl. carry-over)</small>}</span></div><Bar pct={b.pct} warn={b.pct >= 100} /><small className={b.pct >= 100 ? 'err' : 'muted'}>{b.pct >= 100 ? `Over by ${money(b.spent - b.available)}` : `${money(b.available - b.spent)} left`}{b.pending > 0 && ` · ${money(b.pending, { paise: false })} more waiting in Review`}</small></div>
   return <Page title="Budgets" actions={<button className="primary" onClick={() => open()}>+ Set a budget</button>}>
     <MonthSwitch ym={ym} set={setYm} max={addMonths(now, 24)} />
     {future && <p className="muted">Planning ahead: this is how {monthLabel(ym)} will start. Spending is counted, and any carry-over added, once the month begins.</p>}
     {!list.length ? <Empty>{later.length || db.rows('budgets').length ? `No budgets apply in ${monthLabel(ym)}.` : 'No budgets yet. Set a monthly limit for any category; a parent category includes its subcategories. You can also start one from a future month.'}</Empty> :
-      <Card title={future ? `Budgets in ${monthLabel(ym)}` : undefined}>{list.map(b => <div key={b.uid} className="budget" onClick={() => open(b)}><div className="kv"><b>{b.name}{b.startMonth === ym && ym !== now && <small className="muted"> · starts this month</small>}</b><span>{money(b.spent, { paise: false })} of {money(b.available, { paise: false })}{b.available > b.monthlyLimitPaise && <small> (incl. carry-over)</small>}</span></div><Bar pct={b.pct} warn={b.pct >= 100} /><small className={b.pct >= 100 ? 'err' : 'muted'}>{b.pct >= 100 ? `Over by ${money(b.spent - b.available)}` : `${money(b.available - b.spent)} left`}{b.pending > 0 && ` · ${money(b.pending, { paise: false })} more waiting in Review`}</small></div>)}</Card>}
+      <Card title={future ? `Budgets in ${monthLabel(ym)}` : undefined}>{(() => { const { tops, orphans } = budgetTree(db, ym); const one = (b: any, sub = false) => <div key={b.uid} className={sub ? 'sub-budget' : ''}>{BudgetRowView(b)}</div>
+        return <>{tops.map((t: BudgetNode) => <div key={t.uid} className="budget-group">{one(t)}{t.subs.map(x => one(x, true))}
+          {t.subs.length > 0 && <small className={'sub-rest ' + (t.rest < 0 ? 'err' : 'muted')}>{t.rest < 0 ? `Subcategory budgets add up to ${money(t.allocated, { paise: false })}, ${money(-t.rest, { paise: false })} more than ${t.name}'s ${money(t.available, { paise: false })}` : `${money(t.rest, { paise: false })} of ${t.name} not given to a subcategory`}</small>}</div>)}
+          {orphans.map(b => one(b))}</>
+      })()}</Card>}
     {later.length > 0 && <Card title="Starting later">{later.map(b => <div key={b.uid} className="budget" onClick={() => open(b)}><div className="kv"><b>{b.name}</b><span>{money(b.monthlyLimitPaise, { paise: false })} a month</span></div><small className="muted">From {monthLabel(b.startMonth)}{b.rollover ? ' · carries unspent money forward' : ''} · on your phone it appears when that month begins</small></div>)}</Card>}
     {edit && <Modal title="Budget" onClose={() => setEdit(null)}>
       <Field label="Category"><CategorySelect value={cat} onChange={setCat} kinds={['EXPENSE']} allowEmpty={false} /></Field>
@@ -55,14 +61,34 @@ export function Recurring() {
   const rules = db.rows('recurring_rules').map(r => ({ ...r, due: r.active ? nextDue(r.startDate, r.frequency, today) : null }) as Row & { due: string | null }).sort((a, b) => (a.due ?? '9') < (b.due ?? '9') ? -1 : 1)
   const plans = db.rows('investments').filter(i => i.status === 'ACTIVE' && i.installmentPaise && i.frequency !== 'ONE_TIME').map(i => ({ ...i, due: nextDue(i.startDate, i.frequency, today) }) as Row & { due: string | null }).filter(i => i.due && (!i.maturityDate || i.due <= i.maturityDate))
   const [edit, setEdit] = useState<Row | null>(null)
-  return <Page title="Recurring & due" actions={<button className="primary" onClick={() => setEdit({ type: 'EXPENSE', frequency: 'MONTHLY', startDate: today, remindDaysBefore: 3, active: 1 } as any)}>+ Add recurring payment</button>}>
-    <Card title="Recurring payments">{!rules.length ? <Empty>Rent, subscriptions, EMIs, bills… add them to see what is due.</Empty> :
+  const [view, setView] = useState<'list' | 'calendar'>('list'); const [cm, setCm] = useState(thisMonth())
+  return <Page title="Recurring & due" actions={<><div className="tabs inline">{(['list', 'calendar'] as const).map(v => <button key={v} className={view === v ? 'on' : ''} onClick={() => setView(v)}>{v === 'list' ? 'List' : 'Calendar'}</button>)}</div>{<button className="primary" onClick={() => setEdit({ type: 'EXPENSE', frequency: 'MONTHLY', startDate: today, remindDaysBefore: 3, active: 1 } as any)}>+ Add recurring payment</button>}</>}>
+    {view === 'calendar' && <BillsCalendar ym={cm} setYm={setCm} />}
+    {view === 'list' && <><Card title="Recurring payments">{!rules.length ? <Empty>Rent, subscriptions, EMIs, bills… add them to see what is due.</Empty> :
       <table className="tbl"><thead><tr><th>Name</th><th>Every</th><th>Next due</th><th>Last paid</th><th className="r">Amount</th></tr></thead>
         <tbody>{rules.map(r => <tr key={r.uid} className="click" onClick={() => setEdit(r)}><td>{r.name}{!r.active && <small className="tag">paused</small>}</td><td>{r.frequency.toLowerCase().replace('_', '-')}</td><td>{r.due ? fmtDay(fromIstDate(r.due)) : '—'}</td><td>{r.lastPaidDate ? fmtDay(fromIstDate(r.lastPaidDate)) : '—'}</td><td className="r">{money(r.amountPaise)}</td></tr>)}</tbody></table>}</Card>
     <Card title="Policy premiums & instalments due">{!plans.length ? <Empty>No upcoming premiums.</Empty> :
       <table className="tbl"><tbody>{plans.map(p => <tr key={p.uid} className="click" onClick={() => go('policies/' + p.uid)}><td>{p.name}</td><td>{PLAN_KINDS[p.kind] ?? p.kind}</td><td>{fmtDay(fromIstDate(p.due!))}</td><td className="r">{money(p.installmentPaise)}</td></tr>)}</tbody></table>}</Card>
+    </>}
     {edit && <RecurringEditor r={edit} onClose={() => setEdit(null)} />}
   </Page>
+}
+
+/** Month grid of everything due: bills, EMIs, income, loan due dates, policy premiums. */
+function BillsCalendar({ ym, setYm }: { ym: string; setYm: (s: string) => void }) {
+  const db = useDb(); const items = monthCalendar(db, ym); const today = istDate(Date.now())
+  const [y, m] = ym.split('-').map(Number); const days = new Date(Date.UTC(y, m, 0)).getUTCDate()
+  const lead = (new Date(Date.UTC(y, m - 1, 1)).getUTCDay() + 6) % 7 // Monday first
+  const out = items.filter(i => i.kind !== 'income').reduce((s, i) => s + i.amountPaise, 0); const inc = items.filter(i => i.kind === 'income').reduce((s, i) => s + i.amountPaise, 0)
+  return <Card title={<>Due in {monthLabel(ym)}</>} actions={<MonthSwitch ym={ym} set={setYm} max={addMonths(thisMonth(), 12)} />}>
+    <p className="muted">Going out {money(out, { paise: false })}{inc ? ` · coming in ${money(inc, { paise: false })}` : ''}</p>
+    <div className="cal">{['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(d => <b key={d} className="cal-h">{d}</b>)}
+      {Array.from({ length: lead }, (_, i) => <div key={'x' + i} className="cal-d empty" />)}
+      {Array.from({ length: days }, (_, i) => { const d = `${ym}-${String(i + 1).padStart(2, '0')}`; const here = items.filter(x => x.date === d)
+        return <div key={d} className={'cal-d' + (d === today ? ' today' : '') + (here.length ? ' has' : '')}><span className="cal-n">{i + 1}</span>
+          {here.map((x, j) => <div key={j} className={'cal-i ' + x.kind} title={`${x.name} · ${money(x.amountPaise)}`}>{x.name} <b>{money(x.amountPaise, { paise: false })}</b></div>)}</div> })}
+    </div>
+  </Card>
 }
 function RecurringEditor({ r, onClose }: { r: Row; onClose: () => void }) {
   const db = useDb(); const [x, setX] = useState<any>(r); const [amt, setAmt] = useState(r.amountPaise ? String(r.amountPaise / 100) : '')
@@ -152,6 +178,10 @@ export function Loans() {
         <span className={'status ' + (settled ? 'done' : lent ? 'owes' : 'owe')}>{settled ? 'Settled' : lent ? 'Owes you' : 'You owe'}</span>
       </div>
       {note && <p className="loan-note">{note}</p>}
+      {(() => { const r = loanDueRule(db, l.uid); const overdue = r && !settled && r.startDate < istDate(Date.now()); return !settled && <p className={'loan-due ' + (overdue ? 'err' : 'muted')}>
+        {r ? <>{lent ? 'Due back' : 'Pay back by'} {fmtDay(fromIstDate(r.startDate))}{overdue ? ' — overdue' : ''} · </> : null}
+        <label>{r ? 'change: ' : 'Due date: '}<input type="date" className="mini" value={r?.startDate ?? ''} onChange={e => { setLoanDue(db, l.uid, l.kind, l.person, e.target.value || null, Math.max(0, l.pending)); toast(e.target.value ? 'Due date saved — your phone reminds you 3 days before' : 'Due date removed') }} /></label>
+        {r && <> · <button className="link" onClick={() => setLoanDue(db, l.uid, l.kind, l.person, null, 0)}>clear</button></>}</p> })()}
       <div className="loan-nums">
         <div><span>{lent ? 'Lent' : 'Borrowed'}</span><b>{money(l.principal, { paise: false })}</b></div>
         <div><span>{lent ? 'Received' : 'Paid back'}</span><b>{money(l.settled, { paise: false })}</b></div>

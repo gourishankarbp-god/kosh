@@ -1,12 +1,13 @@
+import { flushSync } from 'react-dom'
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { LocalDb } from './db'
 import { DriveStore, googleToken, hasToken, forgetToken, AuthRequired, type RemoteStore } from './remote'
 import { WrongPassphrase } from './crypto'
 import * as P from './pages/index'
-import { REVIEW_STATUSES, txns, budgetPcts } from './logic'
+import { REVIEW_STATUSES, txns, budgetPcts, privacy, setPrivacy } from './logic'
 import { Toasts, toast } from './toast'
 
-type Sync = { store: RemoteStore; status: string; busy: boolean; needsSignIn: boolean; run: (interactive?: boolean) => Promise<void>; connect: (pass: string) => Promise<void>; clientId: string; setClientId: (s: string) => void }
+type Sync = { store: RemoteStore; status: string; busy: boolean; needsSignIn: boolean; run: (interactive?: boolean) => Promise<void>; connect: (pass: string, phrase?: string) => Promise<void>; clientId: string; setClientId: (s: string) => void }
 const Ctx = createContext<{ db: LocalDb; sync: Sync }>(null as any)
 export const useApp = () => useContext(Ctx)
 /** Re-renders when the local data changes. */
@@ -15,23 +16,35 @@ export function useDb() { const { db } = useApp(); useSyncExternalStore(f => db.
 const ROUTES: [string, string, (p: { arg?: string }) => JSX.Element][] = [
   ['home', 'Home', P.Home], ['txns', 'Transactions', P.Transactions], ['review', 'Review', P.Review], ['accounts', 'Accounts', P.Accounts],
   ['cash', 'Cash', P.Cash], ['budgets', 'Budgets', P.Budgets], ['recurring', 'Recurring & due', P.Recurring], ['goals', 'Goals', P.Goals],
-  ['policies', 'LIC & deposits', P.Policies], ['loans', 'Loans', P.Loans], ['reports', 'Reports', P.Reports], ['import', 'Import', P.Import],
+  ['policies', 'LIC & deposits', P.Policies], ['loans', 'Loans', P.Loans], ['shared', 'Shared bills', P.Shared], ['reports', 'Reports', P.Reports], ['import', 'Import', P.Import],
   ['assistant', 'AI assistant', P.Assistant], ['categories', 'Categories & rules', P.Categories], ['archive', 'Archive', P.Archive], ['settings', 'Settings & sync', P.Settings],
 ]
 /** The sidebar shows these five sections; the pages inside each appear as tabs at the top of the page. Page addresses are unchanged. */
 const GROUPS: { id: string; label: string; routes: string[] }[] = [
   { id: 'home', label: 'Home', routes: ['home'] },
   { id: 'money', label: 'Money', routes: ['txns', 'review', 'accounts', 'cash'] },
-  { id: 'plan', label: 'Plan', routes: ['budgets', 'recurring', 'goals', 'policies', 'loans'] },
+  { id: 'plan', label: 'Plan', routes: ['budgets', 'recurring', 'goals', 'policies', 'loans', 'shared'] },
   { id: 'insights', label: 'Insights', routes: ['reports', 'assistant'] },
   { id: 'manage', label: 'Manage', routes: ['import', 'categories', 'archive', 'settings'] },
 ]
 const routeLabel = (r: string) => ROUTES.find(x => x[0] === r)?.[1] ?? r
 const groupOf = (r: string) => GROUPS.find(g => g.routes.includes(r)) ?? GROUPS[0]
 
+/** Hash routing. Changes run inside a View Transition (where the browser supports it) so pages glide instead of jumping. */
 function useRoute(): [string, string | undefined] {
   const [h, setH] = useState(location.hash)
-  useEffect(() => { const f = () => setH(location.hash); addEventListener('hashchange', f); return () => removeEventListener('hashchange', f) }, [])
+  useEffect(() => {
+    let prev = location.hash
+    const f = () => {
+      const next = location.hash
+      const deeper = next.split('/').length > prev.split('/').length; prev = next
+      const vt = (document as any).startViewTransition
+      if (!vt || matchMedia('(prefers-reduced-motion: reduce)').matches) return setH(next)
+      document.documentElement.style.setProperty('--vt-dir', deeper ? '-14px' : '14px')
+      vt.call(document, () => flushSync(() => setH(next)))
+    }
+    addEventListener('hashchange', f); return () => removeEventListener('hashchange', f)
+  }, [])
   const [r, arg] = h.replace(/^#\/?/, '').split('/')
   return [r || 'home', arg ? decodeURIComponent(arg) : undefined]
 }
@@ -56,10 +69,10 @@ export function App({ db }: { db: LocalDb }) {
     finally { running.current = false; setBusy(false) }
   }, [db, store, clientId])
 
-  const connect = useCallback(async (pass: string) => {
+  const connect = useCallback(async (pass: string, phrase?: string) => {
     setBusy(true)
-    try { await googleToken(clientId, true); const n = await db.connect(store, pass); setStatus(`Connected · received ${n} records`); setNeeds(false) }
-    catch (e: any) { throw e instanceof WrongPassphrase ? new Error('That passphrase does not match the one set on your phone.') : e }
+    try { await googleToken(clientId, true); const n = phrase ? await db.connectWithPhrase(store, phrase) : await db.connect(store, pass); setStatus(`Connected · received ${n} records`); setNeeds(false) }
+    catch (e: any) { throw e instanceof WrongPassphrase ? new Error(phrase ? 'Those words do not unlock this Kosh data.' : 'That passphrase does not match the one set on your phone.') : e }
     finally { setBusy(false) }
   }, [db, store, clientId])
 
@@ -80,6 +93,23 @@ export function App({ db }: { db: LocalDb }) {
   const [lastIn, setLastIn] = useState<Record<string, string>>({})
   useEffect(() => { setLastIn(l => l[group.id] === route ? l : { ...l, [group.id]: route }) }, [group.id, route])
   const [theme, setTheme] = useState(localStorage.getItem('kosh.theme') || 'system')
+  const [hidden, setHidden] = useState(privacy.on)
+  const togglePrivacy = useCallback(() => { setPrivacy(!privacy.on); setHidden(privacy.on) }, [])
+  const [adding, setAdding] = useState(false)
+  // Keyboard shortcuts (not while typing): n = new transaction, / = search transactions, p = hide/show amounts, g then h/t/r/b = go to Home/Transactions/Review/Budgets.
+  useEffect(() => {
+    let g = 0
+    const f = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement
+      if (e.metaKey || e.ctrlKey || e.altKey || el.closest('input, textarea, select, [contenteditable=true]') || document.querySelector('.modal')) return
+      if (Date.now() - g < 1200) { const r = ({ h: 'home', t: 'txns', r: 'review', b: 'budgets' } as Record<string, string>)[e.key]; g = 0; if (r) { e.preventDefault(); go(r) }; return }
+      if (e.key === 'g') { g = Date.now(); return }
+      if (e.key === 'n') { e.preventDefault(); setAdding(true) }
+      else if (e.key === 'p') { e.preventDefault(); togglePrivacy() }
+      else if (e.key === '/') { e.preventDefault(); go('txns'); setTimeout(() => (document.querySelector('[data-search]') as HTMLInputElement | null)?.focus(), 60) }
+    }
+    addEventListener('keydown', f); return () => removeEventListener('keydown', f)
+  }, [togglePrivacy])
   useEffect(() => { document.documentElement.dataset.theme = theme; localStorage.setItem('kosh.theme', theme) }, [theme])
 
   return (
@@ -88,7 +118,9 @@ export function App({ db }: { db: LocalDb }) {
         <nav className="side">
           <div className="brand">Kosh</div>
           {GROUPS.map(g => <a key={g.id} href={'#/' + (g.id === group.id ? route : lastIn[g.id] ?? g.routes[0])} className={g.id === group.id ? 'on' : ''}>{g.label}{g.routes.includes('review') && <ReviewBadge />}</a>)}
+          <button className={'eye' + (hidden ? ' on' : '')} onClick={togglePrivacy} title="Hide or show amounts (p)" aria-pressed={hidden}>{hidden ? '◉ Amounts hidden' : '◎ Hide amounts'}</button>
           <div className="side-foot">
+            <button className="link" onClick={() => setAdding(true)} title="New transaction (n)">+ Add transaction</button>
             <button className="link" onClick={() => setTheme(theme === 'dark' ? 'light' : theme === 'light' ? 'system' : 'dark')}>Theme: {theme}</button>
           </div>
         </nav>
@@ -97,8 +129,9 @@ export function App({ db }: { db: LocalDb }) {
           {db.connected && needsSignIn && <div className="banner">Signed out of Google — <button onClick={() => run(true)}>Sign in & sync</button></div>}
           {DEMO && <div className="banner">Demo data — changes are not saved. Remove ?demo from the address to use your own data.</div>}
           {!DEMO && !db.connected && route !== 'settings' && <div className="banner">Not connected yet. <a href="#/settings">Connect to your phone's data</a> (Google Drive + your sync passphrase).</div>}
-          <div key={route + (arg ?? '')} className="page-anim"><Page arg={arg} /></div>
+          <div key={route + (arg ?? '') + (hidden ? ':h' : '')} className="page-anim"><Page arg={arg} /></div>
         </main>
+        {adding && <P.TxnEditor onClose={() => setAdding(false)} />}
         <Toasts />
       </div>
     </Ctx.Provider>

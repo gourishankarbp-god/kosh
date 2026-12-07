@@ -17,6 +17,7 @@ import { toast } from '../toast'
 
 import { Card, Stat, Page, Modal, Field, Bar, BudgetImpact, Empty, MonthSwitch, CategorySelect, AccountSelect, typeLabel, statusLabel, sign, TxnTable } from './ui'
 import { TxnEditor } from './editor'
+import { investmentReturns } from '../v2'
 // ====================================================================== LIC, insurance, bonds, FD/RD
 export function Policies({ arg }: { arg?: string }) {
   const db = useDb(); const { sync } = useApp()
@@ -33,6 +34,9 @@ export function Policies({ arg }: { arg?: string }) {
       <div className="stats"><Stat label={PLAN_KINDS[i.kind] ?? i.kind} value={i.status === 'ACTIVE' ? 'Active' : i.status} /><Stat label="Paid so far" value={money(paid, { paise: false })} />
         {i.installmentPaise && <Stat label={`Premium / instalment (${String(i.frequency).toLowerCase()})`} value={money(i.installmentPaise, { paise: false })} />}{due && <Stat label="Next due" value={fmtDay(fromIstDate(due))} />}
         {i.sumAssuredPaise && <Stat label="Sum assured" value={compact(i.sumAssuredPaise)} />}{i.maturityDate && <Stat label="Matures" value={fmtDay(fromIstDate(i.maturityDate))} />}</div>
+      {(() => { const r = investmentReturns(db, i); const pct = (v: number | null) => v == null ? '—' : (v * 100).toFixed(2) + '%'
+        return r && (r.xirr != null || r.cagr != null) && <Card title="Return"><div className="stats"><Stat label="XIRR (yearly)" value={pct(r.xirr)} /><Stat label="CAGR" value={pct(r.cagr)} /><Stat label="Paid in" value={money(r.paid, { paise: false })} /><Stat label="Back / at maturity" value={money(r.received, { paise: false })} /></div>
+          <small className="muted">{r.basis}. Kosh does not track market values.</small></Card> })()}
       <Card title="Payment history" actions={<button onClick={() => downloadText(`${i.name}-payments.csv`, ['Date,Kind,Amount,Note', ...hist.map(e => [istDate(e.dateMillis), e.kind, (e.amountPaise / 100).toFixed(2), e.note].map(csvEscape).join(','))].join('\n'))}>Export</button>}>
         {!hist.length ? <Empty>No payments yet. Payments matched from bank messages appear here automatically.</Empty> :
           <table className="tbl"><tbody>{hist.map(e => <tr key={e.uid}><td>{fmtDay(e.dateMillis)}</td><td>{e.kind.toLowerCase()}</td><td>{e.note}</td><td className="r">{money(e.amountPaise)}</td><td className="r"><button className="link" onClick={() => db.remove('investment_entries', e.uid)}>remove</button></td></tr>)}</tbody></table>}</Card>

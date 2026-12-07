@@ -46,39 +46,69 @@ export function parseCsv(text: string): StmtRow[] {
   return parseTable(lines.map(l => splitCsv(l, sep)))
 }
 
-export function parseTable(rows: unknown[][]): StmtRow[] {
+/** Which column holds what (-1 = none). headerRow = the row with the column names. */
+export type Mapping = { headerRow: number; date: number; desc: number; debit: number; credit: number; amount: number; drcr: number; ref: number; balance: number }
+
+/** Guesses the columns from the header names (the wizard shows this guess and lets you change it). */
+export function guessMapping(rows: unknown[][]): Mapping | null {
   const low = rows.map(r => r.map(c => String(c ?? '').toLowerCase().trim()))
   const hi = low.findIndex(r => r.some(c => c.includes('date')) && r.some(c => /narration|description|particular|details|remarks/.test(c)))
-  if (hi < 0) return []
+  if (hi < 0) return null
   const h = low[hi]
   const col = (re: RegExp, not?: RegExp) => h.findIndex(c => re.test(c) && !(not && not.test(c)))
   let date = col(/txn date|transaction date|tran date/); if (date < 0) date = col(/date/, /value/)
-  const desc = col(/narration|description|particular|details|remarks/)
-  const debit = col(/withdrawal|debit|dr amount|paid out/)
-  const credit = col(/deposit|credit|cr amount|paid in/)
-  const amount = col(/amount/, /balance|withdrawal|deposit|debit|credit/)
-  const drcr = h.findIndex(c => ['dr/cr', 'cr/dr', 'type', 'dr / cr'].includes(c))
-  const ref = col(/ref|chq|cheque/)
+  return {
+    headerRow: hi, date, desc: col(/narration|description|particular|details|remarks/),
+    debit: col(/withdrawal|debit|dr amount|paid out/), credit: col(/deposit|credit|cr amount|paid in/),
+    amount: col(/amount/, /balance|withdrawal|deposit|debit|credit/), drcr: h.findIndex(c => ['dr/cr', 'cr/dr', 'type', 'dr / cr'].includes(c)),
+    ref: col(/ref|chq|cheque/), balance: col(/balance/),
+  }
+}
+
+/** Reads the rows below the header with a given column mapping. */
+export function applyMapping(rows: unknown[][], m: Mapping): StmtRow[] {
   const out: StmtRow[] = []
-  for (const r of rows.slice(hi + 1)) {
+  for (const r of rows.slice(m.headerRow + 1)) {
     const at = (i: number) => (i >= 0 && i < r.length ? r[i] : '')
-    const d = parseDate(at(date)); if (!d) continue
-    const narration = String(at(desc) ?? '').replace(/\s+/g, ' ').trim()
+    const d = parseDate(at(m.date)); if (!d) continue
+    const narration = String(at(m.desc) ?? '').replace(/\s+/g, ' ').trim()
     if (!narration || /opening balance|closing balance/i.test(narration)) continue
-    const dr = debit >= 0 ? money(at(debit)) : null
-    const cr = credit >= 0 ? money(at(credit)) : null
+    const dr = m.debit >= 0 ? money(at(m.debit)) : null
+    const cr = m.credit >= 0 ? money(at(m.credit)) : null
     let paise: number | null = null; let isDebit = true
-    if (dr) { paise = dr; isDebit = true } else if (cr) { paise = cr; isDebit = false } else if (amount >= 0) {
-      const raw = String(at(amount)); paise = money(at(amount)); const flag = String(at(drcr)).toLowerCase()
+    if (dr) { paise = dr; isDebit = true } else if (cr) { paise = cr; isDebit = false } else if (m.amount >= 0) {
+      const raw = String(at(m.amount)); paise = money(at(m.amount)); const flag = String(at(m.drcr)).toLowerCase()
       isDebit = flag.startsWith('cr') || /cr$/i.test(raw) ? false : true
-      if (typeof at(amount) === 'number' && (at(amount) as number) > 0 && !flag) isDebit = !/cr/i.test(raw)
+      if (typeof at(m.amount) === 'number' && (at(m.amount) as number) > 0 && !flag) isDebit = !/cr/i.test(raw)
       if (raw.trim().startsWith('-')) isDebit = true
     }
     if (!paise) continue
-    const rf = String(at(ref) ?? '').trim()
+    const rf = String(at(m.ref) ?? '').trim()
     out.push({ dateMillis: toMillis(d), narration, amountPaise: paise, debit: isDebit, reference: rf.length >= 6 ? rf : null })
   }
   return out
+}
+
+export function parseTable(rows: unknown[][]): StmtRow[] {
+  const m = guessMapping(rows); return m ? applyMapping(rows, m) : []
+}
+
+/** Raw rows of a CSV/Excel file, for the column-mapping step. PDFs have no columns to map. */
+export async function readGrid(file: File): Promise<unknown[][] | null> {
+  const name = file.name.toLowerCase()
+  if (name.endsWith('.pdf')) return null
+  if (/\.(xlsx|xls|ods)$/.test(name)) {
+    const XLSX = await import('xlsx')
+    const wb = XLSX.read(await file.arrayBuffer(), { type: 'array', cellDates: true })
+    let best: unknown[][] = []
+    for (const n of wb.SheetNames) { const rows = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[n], { header: 1, raw: true, defval: '' }); if (guessMapping(rows)) return rows; if (rows.length > best.length) best = rows }
+    return best
+  }
+  const text = await file.text()
+  const lines = text.split(/\r?\n/).filter(l => l.trim())
+  const head = lines.slice(0, 30).join('\n')
+  const sep = (head.match(/;/g)?.length ?? 0) > (head.match(/,/g)?.length ?? 0) ? ';' : (head.match(/\t/g)?.length ?? 0) > (head.match(/,/g)?.length ?? 0) ? '\t' : ','
+  return lines.map(l => splitCsv(l, sep))
 }
 
 /** "UPI-SWIGGY-swiggy@icici-ICIC0000001-527312345678-Payment" -> name "SWIGGY", ref "527312345678". */

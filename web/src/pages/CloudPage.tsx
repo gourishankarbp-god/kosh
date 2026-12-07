@@ -34,6 +34,26 @@ export function Archive({ arg }: { arg?: string }) {
 }
 
 // ====================================================================== Settings
+/** 24 words that stand in for the sync passphrase (same words on the phone). */
+function RecoveryPhrase() {
+  const db = useDb(); const { sync } = useApp()
+  const [pass, setPass] = useState(''); const [words, setWords] = useState(''); const [shown, setShown] = useState(''); const [msg, setMsg] = useState(''); const [open, setOpen] = useState(false)
+  if (!open) return <p><button className="link" onClick={() => setOpen(true)}>{db.connected ? 'Show my recovery phrase' : 'Forgot the passphrase? Connect with your 24-word recovery phrase'}</button></p>
+  return <div className="recovery">
+    {db.connected ? <>
+      <p>The recovery phrase is your sync key written as 24 words. Anyone with it can read your Kosh data, so write it on paper and keep it safe — never in a chat or email.</p>
+      {!shown ? <div className="row"><input type="password" placeholder="Your sync passphrase" value={pass} onChange={e => setPass(e.target.value)} />
+        <button onClick={async () => { setMsg(''); try { setShown(await db.recoveryPhrase(sync.store, pass)); setPass('') } catch (e: any) { setMsg(e.message === 'Wrong sync passphrase' ? 'That passphrase is not right.' : e.message) } }}>Show</button></div>
+        : <><ol className="words">{shown.split(' ').map((w, i) => <li key={i}>{w}</li>)}</ol><button onClick={() => setShown('')}>Hide</button></>}
+    </> : <>
+      <p>Type the 24 words in order, separated by spaces.</p>
+      <textarea rows={3} value={words} onChange={e => setWords(e.target.value)} />
+      <button className="primary" disabled={sync.busy} onClick={async () => { setMsg('Connecting…'); try { await sync.connect('', words); setWords(''); setMsg('Connected.') } catch (e: any) { setMsg(e.message) } }}>Sign in with Google & connect</button>
+    </>}
+    {msg && <p className="muted">{msg}</p>}
+  </div>
+}
+
 export function Settings() {
   const db = useDb(); const { sync } = useApp()
   const [cid, setCid] = useState(sync.clientId); const [pass, setPass] = useState(''); const [err, setErr] = useState(''); const [name, setName] = useState(localStorage.getItem('kosh.name') ?? '')
@@ -52,6 +72,7 @@ export function Settings() {
           <button className="danger" onClick={() => confirm('Remove all Kosh data from this browser? Your Drive and phone keep everything.') && db.disconnect(true)}>Disconnect & clear this browser</button></div>
       </>}
       {err && <p className="err">{err}</p>}
+      <RecoveryPhrase />
       <p className="muted">Battery and data: uploads happen 20 seconds after your last edit; new data is fetched when you return to this tab and every 10 minutes only while it is visible.</p>
     </Card>
     <Card title="Greeting"><Field label="Your name"><input value={name} onChange={e => setName(e.target.value)} onBlur={() => localStorage.setItem('kosh.name', name.trim())} /></Field></Card>
