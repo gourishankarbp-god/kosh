@@ -44,6 +44,7 @@ export function TxnEditor({ uid, initial, onClose }: { uid?: string; initial?: P
   const loanMode = !uid && t.type === 'TRANSFER' && !!loanDir
   const loanKind: LoanKind = loanDir === 'LENT' || loanDir === 'RECEIVED' ? 'LENT' : 'BORROWED'
   const loanStep: LoanStep = loanDir === 'PAYBACK' || loanDir === 'RECEIVED' ? 'repayment' : 'principal'
+  const outOf = loanKind === 'LENT' ? loanStep === 'principal' : loanStep === 'repayment'
   const openLoans = loanList(db).filter(l => !l.closed && l.kind === loanKind)
   const chosenLoan = openLoans.find(l => l.uid === loanPick)
   const linkedLoan = uid && orig?.categoryId === LOAN_CATEGORY ? [orig.accountId, orig.toAccountId].map(a => a && db.get<Account>('accounts', a)).find(a => a && isLoanAcct(a)) : undefined
@@ -58,7 +59,6 @@ export function TxnEditor({ uid, initial, onClose }: { uid?: string; initial?: P
     if (!amountPaise) return setErr('Enter an amount.')
     if (splits.length && splitSum !== amountPaise) return setErr(`Split parts add up to ${money(splitSum)}, not ${money(amountPaise)}.`)
     if (loanMode) {
-      const outOf = loanKind === 'LENT' ? loanStep === 'principal' : loanStep === 'repayment'
       if (!t.accountId) return setErr(outOf ? 'Choose the account you paid from.' : 'Choose the account the money came into.')
       const move = { amountPaise, dateMillis: t.dateMillis!, accountId: t.accountId, method: t.method ?? 'UPI', note: t.note }
       try {
@@ -131,7 +131,7 @@ export function TxnEditor({ uid, initial, onClose }: { uid?: string; initial?: P
       <Field label="Amount (₹)"><input inputMode="decimal" value={amt} onChange={e => setAmt(e.target.value)} autoFocus={!uid} /></Field>
       <Field label="Date"><input type="date" value={istDate(t.dateMillis!)} onChange={e => e.target.value && set({ dateMillis: fromIstDate(e.target.value) })} /></Field>
       <Field label="Method"><select value={t.method} onChange={e => { const m = e.target.value; const cash = m === 'CASH' && (t.type === 'EXPENSE' || loanMode) ? cashAccount(db) : undefined; set(cash ? { method: m, accountId: cash.uid, accountLast4: null } : { method: m }) }}>{METHODS.map(m => <option key={m}>{m}</option>)}</select></Field>
-      <Field label={loanMode ? (t.type === 'LENT' ? 'Paid from account' : 'Received into account') : t.type === 'TRANSFER' ? 'From account' : 'Account'}><AccountSelect cards={t.type !== 'TRANSFER' && !loanMode} value={t.accountId ?? null}
+      <Field label={loanMode ? (outOf ? 'Paid from account' : 'Received into account') : t.type === 'TRANSFER' ? 'From account' : 'Account'}><AccountSelect cards={t.type !== 'TRANSFER' && !loanMode} value={t.accountId ?? null}
         onChange={v => { const a = v ? db.get<Account>('accounts', v) : undefined; set({ accountId: v, accountLast4: a && !isDebitCard(a) ? a.last4 : null, ...(a && isDebitCard(a) ? { method: 'CARD' } : {}) }) }} /></Field>
       {t.type === 'TRANSFER' && !loanMode && <Field label="To account (cash, card, own account)"><AccountSelect value={t.toAccountId ?? null} onChange={v => set({ toAccountId: v })} /></Field>}
       {loanMode && <Field label={{ LENT: 'Lent to', BORROWED: 'Borrowed from', PAYBACK: 'Paying back', RECEIVED: 'Received back from' }[loanDir as string] ?? ''}>

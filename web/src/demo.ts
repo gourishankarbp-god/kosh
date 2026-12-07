@@ -25,7 +25,8 @@ export function loadDemo(db: LocalDb) {
     tx(o + 20, 'TRANSFER', 8200, 'HSBC card bill', 'transfers.ccbill', 'a1', { toAccountId: 'a3' })
   }
   tx(12, 'INVESTMENT', 24350, 'LIC of India', 'investments.lic', 'a2')
-  tx(4, 'EXPENSE', 1499, 'Unknown merchant', 'other', 'a1', { status: 'PENDING_VERIFICATION', confidence: 88 }); tx(3, 'EXPENSE', 486, 'Swiggy', 'food.delivery', 'a1', { status: 'SUSPECTED_DUPLICATE', confidence: 97 })
+  tx(4, 'EXPENSE', 1499, 'Unknown merchant', 'other', 'a1', { status: 'PENDING_VERIFICATION', confidence: 88 }); tx(3, 'EXPENSE', 486, 'Swiggy', 'food.delivery', 'a1', { sources: 'SMS', reference: '527311224455' }); const dupOf = 'd' + (n - 1)
+  tx(3, 'EXPENSE', 486, 'Swiggy', 'food.delivery', 'a1', { status: 'SUSPECTED_DUPLICATE', confidence: 97, sources: 'IMPORT', linkedTxnId: dupOf })
   changes.push({ t: 'budgets', u: 'food', v, r: { categoryId: 'food', monthlyLimitPaise: 600000, rollover: 0, startMonth: '2026-01' } }, { t: 'budgets', u: 'groceries', v, r: { categoryId: 'groceries', monthlyLimitPaise: 400000, rollover: 1, startMonth: '2026-01' } },
     // planned ahead: starts two months from now
     { t: 'budgets', u: 'shopping', v, r: { categoryId: 'shopping', monthlyLimitPaise: 500000, rollover: 0, startMonth: addMonths(istMonth(Date.now()), 2) } })
