@@ -64,7 +64,7 @@ export function context(db: LocalDb): string {
       lines.push(`  top merchants ${ym}: ` + [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([n, v]) => `${n} ${v / 100}`).join(', '))
     }
   }
-  const b = db.rows('budgets'); if (b.length) lines.push('Budgets (₹/month): ' + b.map(x => `${categoryPath(x.categoryId, cats)} ${x.monthlyLimitPaise / 100}`).join(', '))
+  const b = db.rows('budgets'); if (b.length) lines.push('Budgets (₹/month): ' + b.map(x => `${categoryPath(x.categoryId, cats)} ${x.monthlyLimitPaise / 100}${x.startMonth > thisMonth() ? ` (starts ${x.startMonth})` : ''}`).join(', '))
   const inv = db.rows('investments'); if (inv.length) lines.push('Policies/investments: ' + inv.map(i => `${i.kind} ${String(i.name).replace(/\d{4,}/g, '••')}`).join('; '))
   return lines.join('\n')
 }

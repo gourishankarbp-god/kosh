@@ -143,12 +143,25 @@ export function budgetStatus(db: LocalDb, ym: string, exclude?: string): BudgetR
   const spentIn = (ls: { categoryId: string; amountPaise: number }[], cat: string) => ls.filter(l => l.categoryId === cat || cats.get(l.categoryId)?.parentId === cat).reduce((s, l) => s + l.amountPaise, 0)
   return db.rows('budgets').filter(b => b.startMonth <= ym).map(b => {
     const prevApplied = b.startMonth <= addMonths(ym, -1)
-    const carry = b.rollover && prevApplied ? Math.max(0, b.monthlyLimitPaise - spentIn(prevLines, b.categoryId)) : 0
+    // A future month's carry-over is unknown until the month before it ends, so planned months show the plain limit.
+    const carry = b.rollover && prevApplied && ym <= thisMonth() ? Math.max(0, b.monthlyLimitPaise - spentIn(prevLines, b.categoryId)) : 0
     const available = b.monthlyLimitPaise + carry
     const spent = spentIn(lines, b.categoryId)
     return { ...b, name: categoryPath(b.categoryId, cats), available, spent, pending: spentIn(pendingLines, b.categoryId), pct: available > 0 ? Math.round(spent * 100 / available) : 0 } as BudgetRow
   }).sort((a, b) => b.pct - a.pct)
 }
+
+/** Budgets that have not started yet in month `ym` (their start month is later), soonest first.
+ *  The phone applies the same rule (`startMonth <= month`), so it shows them from their start month onward. */
+export function upcomingBudgets(db: LocalDb, ym: string): (Row & { name: string; startMonth: string })[] {
+  const cats = categories(db)
+  return db.rows('budgets').filter(b => b.startMonth > ym).map(b => ({ ...b, startMonth: b.startMonth as string, name: categoryPath(b.categoryId, cats) }))
+    .sort((a, b) => a.startMonth < b.startMonth ? -1 : a.startMonth > b.startMonth ? 1 : a.name.localeCompare(b.name))
+}
+/** How far ahead a budget can be planned. */
+export const BUDGET_PLAN_MONTHS = 24
+/** Start-month choices for a budget: this month and the next BUDGET_PLAN_MONTHS months. */
+export const budgetStartChoices = (from = thisMonth()) => Array.from({ length: BUDGET_PLAN_MONTHS + 1 }, (_, i) => addMonths(from, i))
 
 /** What adding `lines` would do to every budget that covers them (the category itself or its parent), for the month of the transaction. */
 export function budgetImpact(db: LocalDb, lines: { categoryId: string; amountPaise: number }[], ym: string, exclude?: string) {

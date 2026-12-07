@@ -8,7 +8,7 @@ import { mask, validate } from '../src/ai'
 import { createLoan, loanMove, loanList, closeLoan, reopenLoan } from '../src/loans'
 import { TABLES } from '../src/schema'
 import { accounts, debitCards, resolveSpendAccount, monthTotals, txns, TYPES } from '../src/logic'
-import { money, compact, moneySummary, budgetStatus, budgetImpact, thisMonth, nextDue, fyLabel, fyStart } from '../src/logic'
+import { money, compact, moneySummary, budgetStatus, budgetImpact, thisMonth, nextDue, fyLabel, fyStart, upcomingBudgets, budgetStartChoices, addMonths } from '../src/logic'
 
 async function space(store: MemoryStore, pass: string) {
   // What the phone writes when sync is first turned on.
@@ -112,6 +112,30 @@ describe('money & plans', () => {
     // editing the cash entry must not count it twice
     expect(budgetImpact(w, [{ categoryId: 'food', amountPaise: 500000 }], thisMonth(), cash)[0]).toMatchObject({ before: 25000, after: 525000, pctAfter: 53 })
     expect(budgetImpact(w, [{ categoryId: 'other', amountPaise: 100 }], thisMonth())).toEqual([])
+  })
+  it('plans a budget that starts in a future month, and another device sees it from that month', async () => {
+    const store = new MemoryStore(); await space(store, 'pw pw pw pw')
+    const w = await LocalDb.open(new MemoryPersist()); await w.connect(store, 'pw pw pw pw')
+    const now = thisMonth(), next = addMonths(now, 1), later = addMonths(now, 3)
+    w.put('budgets', { categoryId: 'food', monthlyLimitPaise: 1200000, rollover: 1, startMonth: later })
+    w.put('budgets', { categoryId: 'other', monthlyLimitPaise: 500000, rollover: 0, startMonth: next })
+    // not counted yet: this month's ₹250 Swiggy spend does not touch the food budget, and it is listed as starting later
+    expect(budgetStatus(w, now)).toEqual([])
+    expect(upcomingBudgets(w, now).map(b => [b.uid, b.startMonth])).toEqual([['other', next], ['food', later]])
+    expect(budgetImpact(w, [{ categoryId: 'food', amountPaise: 100 }], now)).toEqual([])
+    // from its start month it applies, with no carry-over from the months before it started
+    expect(budgetStatus(w, addMonths(later, -1)).map(b => b.uid)).toEqual(['other'])
+    expect(budgetStatus(w, later).find(b => b.uid === 'food')).toMatchObject({ available: 1200000, spent: 0 })
+    expect(upcomingBudgets(w, later)).toEqual([])
+    // a planned month shows the plain limit: carry-over is added only once the month begins
+    expect(budgetStatus(w, addMonths(later, 1)).find(b => b.uid === 'food')).toMatchObject({ available: 1200000 })
+    // choices run from this month up to two years ahead
+    const ch = budgetStartChoices(now); expect(ch[0]).toBe(now); expect(ch).toHaveLength(25); expect(ch[24]).toBe(addMonths(now, 24))
+    // the start month travels in the normal sync record, so another device (and the phone, which applies startMonth <= month) gets it unchanged
+    await w.push(store)
+    const w2 = await LocalDb.open(new MemoryPersist()); await w2.connect(store, 'pw pw pw pw')
+    expect(w2.get('budgets', 'food')).toMatchObject({ categoryId: 'food', monthlyLimitPaise: 1200000, rollover: 1, startMonth: later })
+    expect(budgetStatus(w2, now)).toEqual([])
   })
   it('dates', () => { expect(nextDue('2026-01-31', 'MONTHLY', '2026-02-10')).toBe('2026-02-28'); expect(fyLabel(fyStart('2026-02'))).toBe('FY 2025-26') })
 })

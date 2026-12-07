@@ -1,5 +1,6 @@
 // Sample data for ?demo — lets you look around without connecting Drive. Never synced.
-import type { LocalDb } from './db'
+import { istMonth, type LocalDb } from './db'
+import { addMonths } from './logic'
 export function loadDemo(db: LocalDb) {
   const v = '0000000000001-0000-demo'
   const cat = (id: string, name: string, kind = 'EXPENSE', parentId: string | null = null, i = 0) => ({ t: 'categories', u: id, v, r: { id, name, parentId, kind, icon: '', sortOrder: i, hidden: 0, isFixed: 0 } })
@@ -25,7 +26,9 @@ export function loadDemo(db: LocalDb) {
   }
   tx(12, 'INVESTMENT', 24350, 'LIC of India', 'investments.lic', 'a2')
   tx(4, 'EXPENSE', 1499, 'Unknown merchant', 'other', 'a1', { status: 'PENDING_VERIFICATION', confidence: 88 }); tx(3, 'EXPENSE', 486, 'Swiggy', 'food.delivery', 'a1', { status: 'SUSPECTED_DUPLICATE', confidence: 97 })
-  changes.push({ t: 'budgets', u: 'food', v, r: { categoryId: 'food', monthlyLimitPaise: 600000, rollover: 0, startMonth: '2026-01' } }, { t: 'budgets', u: 'groceries', v, r: { categoryId: 'groceries', monthlyLimitPaise: 400000, rollover: 1, startMonth: '2026-01' } })
+  changes.push({ t: 'budgets', u: 'food', v, r: { categoryId: 'food', monthlyLimitPaise: 600000, rollover: 0, startMonth: '2026-01' } }, { t: 'budgets', u: 'groceries', v, r: { categoryId: 'groceries', monthlyLimitPaise: 400000, rollover: 1, startMonth: '2026-01' } },
+    // planned ahead: starts two months from now
+    { t: 'budgets', u: 'shopping', v, r: { categoryId: 'shopping', monthlyLimitPaise: 500000, rollover: 0, startMonth: addMonths(istMonth(Date.now()), 2) } })
   changes.push({ t: 'investments', u: 'i1', v, r: { kind: 'LIC', name: 'LIC Jeevan Anand', institution: 'LIC of India', refLast4: '5521', startDate: '2019-03-15', maturityDate: '2039-03-15', ratePercent: null, installmentPaise: 2435000, frequency: 'YEARLY', sumAssuredPaise: 100000000, maturityAmountPaise: null, matchKeywords: 'LIC', status: 'ACTIVE', note: null } })
   changes.push({ t: 'investments', u: 'i2', v, r: { kind: 'BOND', name: 'RBI Floating Rate Bond', institution: 'RBI Retail Direct', refLast4: null, startDate: '2025-06-10', maturityDate: '2032-06-10', ratePercent: 8.05, installmentPaise: 1000000, frequency: 'QUARTERLY', sumAssuredPaise: null, maturityAmountPaise: null, matchKeywords: 'retail direct', status: 'ACTIVE', note: null } })
   changes.push({ t: 'investment_entries', u: 'e1', v, r: { investmentId: 'i1', kind: 'CONTRIBUTION', amountPaise: 2435000, dateMillis: now - 12 * day, transactionId: null, note: 'Annual premium' } })
