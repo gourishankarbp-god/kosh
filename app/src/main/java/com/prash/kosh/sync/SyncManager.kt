@@ -117,6 +117,18 @@ class SyncManager(private val app: KoshApp) {
         } finally { publish(false) }
     }
 
+    /** Joins with the 24-word recovery phrase instead of the passphrase (same as setup otherwise). */
+    suspend fun setupWithPhrase(phrase: String): SyncEngine.SetupResult = lock.withLock {
+        val key = com.prash.kosh.engine.RecoveryPhrase.toKey(phrase)
+        publish(true)
+        try {
+            engine().setupWithKey(key).also { state.lastSyncAt = System.currentTimeMillis(); state.lastError = null; schedule(app) }
+        } finally { publish(false) }
+    }
+
+    /** The recovery phrase for the current sync key, or null when sync is off. Works offline (the key is on the phone). */
+    fun recoveryPhrase(): String? = state.key?.let { com.prash.kosh.engine.RecoveryPhrase.fromKey(it) }
+
     suspend fun syncNow(): SyncEngine.Report? = lock.withLock {
         if (!state.enabled) return null
         publish(true)

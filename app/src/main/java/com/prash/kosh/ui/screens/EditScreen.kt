@@ -1,5 +1,21 @@
 package com.prash.kosh.ui.screens
 
+import com.prash.kosh.data.LoanStep
+
+import com.prash.kosh.data.LoanKind
+
+import com.prash.kosh.data.loanMove
+
+import com.prash.kosh.data.createLoan
+
+import com.prash.kosh.data.spendAccount
+
+import com.prash.kosh.data.isOwnMoney
+
+import com.prash.kosh.data.isDebitCard
+
+import com.prash.kosh.data.isLoan
+
 import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -15,6 +31,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -116,6 +133,20 @@ fun EditTransactionScreen(main: MainViewModel, txnId: Long?, onTeach: (Long) -> 
     var showDate by remember { mutableStateOf(false) }
     var showAcct by remember { mutableStateOf(false) }
     var learnPrompt by remember { mutableStateOf<TransactionEntity?>(null) }
+    // Transfer to a person (new transfers only): saved on a loan, see data/LoanOps.kt.
+    var loanDir by remember { mutableStateOf<String?>(null) } // LENT, BORROWED, PAYBACK, RECEIVED
+    var loanPick by remember { mutableStateOf<Long?>(null) }
+    var person by remember { mutableStateOf("") }
+    var receiptUri by remember { mutableStateOf<android.net.Uri?>(null) }
+    val loans = rememberLoans(main).filter { !it.closed }
+    val pickable = accounts.filter { !it.isLoan() }               // own accounts + debit cards
+    val ownOnly = accounts.filter { it.isOwnMoney() }
+    val scanReceipt = rememberReceiptScanner { r, uri ->
+        receiptUri = uri; type = "EXPENSE"
+        r.amountPaise?.let { amount = BigDecimal(it).movePointLeft(2).stripTrailingZeros().toPlainString() }
+        r.merchant?.let { merchant = it }
+        r.date?.let { dateMillis = it.atTime(12, 0).atZone(IST).toInstant().toEpochMilli() }
+    }
 
     LaunchedEffect(txnId) {
         if (txnId != null) repo.db.transactions().get(txnId)?.let { t ->
@@ -145,11 +176,33 @@ fun EditTransactionScreen(main: MainViewModel, txnId: Long?, onTeach: (Long) -> 
         )
     }
 
-    fun save() {
-        val t = build()
-        if (t == null) { Toast.makeText(ctx, "Enter an amount above zero", Toast.LENGTH_SHORT).show(); return }
+    fun saveLoan() {
+        val p = Money.parseToPaise(amount); val acct = accountId
+        val kind = if (loanDir == "LENT" || loanDir == "RECEIVED") LoanKind.LENT else LoanKind.BORROWED
+        val step = if (loanDir == "PAYBACK" || loanDir == "RECEIVED") LoanStep.REPAYMENT else LoanStep.PRINCIPAL
+        if (p == null || acct == null) { Toast.makeText(ctx, "Enter the amount and choose the account", Toast.LENGTH_SHORT).show(); return }
+        val loan = loans.firstOrNull { it.account.id == loanPick }
+        if (loan == null && (step == LoanStep.REPAYMENT || person.isBlank())) { Toast.makeText(ctx, if (step == LoanStep.REPAYMENT) "Choose whose loan this is" else "Enter the person's name", Toast.LENGTH_SHORT).show(); return }
         scope.launch {
-            if (original == null) repo.addManual(t) else repo.saveEdit(t)
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                if (loan == null) repo.createLoan(kind, person, p, dateMillis, acct, note) else repo.loanMove(loan.account.id, step, p, dateMillis, acct, note = note)
+            }
+            Toast.makeText(ctx, "Saved on the loan (Plan › Loans)", Toast.LENGTH_SHORT).show(); onDone()
+        }
+    }
+
+    fun save() {
+        if (original == null && type == "TRANSFER" && loanDir != null) return saveLoan()
+        val built = build()
+        if (built == null) { Toast.makeText(ctx, "Enter an amount above zero", Toast.LENGTH_SHORT).show(); return }
+        scope.launch {
+            // Paying with a debit card means paying from the bank account it is linked to.
+            val card = accounts.firstOrNull { it.id == built.accountId }?.takeIf { it.isDebitCard() }
+            val bank = card?.let { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { repo.spendAccount(it.id) } }?.takeIf { !it.isDebitCard() }
+            if (card != null && bank == null) { Toast.makeText(ctx, "This debit card is not linked to a bank account. Edit it under Accounts.", Toast.LENGTH_LONG).show(); return@launch }
+            val t = if (bank != null) built.copy(accountId = bank.id, accountLast4 = bank.last4, method = "CARD") else built
+            val newId = if (original == null) repo.addManual(t) else { repo.saveEdit(t); t.id }
+            receiptUri?.let { u -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.prash.kosh.data.Documents.attachToTransaction(ctx, repo, newId, u) } }
             val categoryChanged = original != null && original!!.categoryId != t.categoryId
             val newWithCategory = original == null && t.categoryId != defaultCategory(t.type)
             if (t.merchantKey != null && t.categoryId != null && (categoryChanged || newWithCategory)) learnPrompt = t else onDone()
@@ -165,6 +218,7 @@ fun EditTransactionScreen(main: MainViewModel, txnId: Long?, onTeach: (Long) -> 
             if (o.status != TxnStatus.POSTED.name) Text("Status: ${statusLabel(o.status)} · confidence ${o.confidence}%. Saving approves it.",
                 fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        if (original == null) TextButton(onClick = scanReceipt) { Text(if (receiptUri == null) "📷 Scan a receipt or bill" else "📷 Receipt attached — scan another") }
         OutlinedTextField(amount, { amount = it.filter { c -> c.isDigit() || c == '.' } }, Modifier.fillMaxWidth(),
             label = { Text("Amount (₹)") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
@@ -174,19 +228,45 @@ fun EditTransactionScreen(main: MainViewModel, txnId: Long?, onTeach: (Long) -> 
                 }, shape = SegmentedButtonDefaults.itemShape(i, TYPES.size)) { Text(typeLabel(t), fontSize = 11.sp, maxLines = 1) }
             }
         }
-        OutlinedTextField(merchant, { merchant = it }, Modifier.fillMaxWidth(), label = { Text("Merchant or payee") }, singleLine = true)
-        Field("Category", categoryPath(categoryId, catById)) { showCat = true }
+        if (original == null && type == "TRANSFER") {
+            Row(Modifier.horizontalScrollCompat(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(null to "Own account", "LENT" to "Lent", "BORROWED" to "Borrowed", "PAYBACK" to "Pay back", "RECEIVED" to "Received back").forEach { (k, l) ->
+                    FilterChip(loanDir == k, { loanDir = k; loanPick = null }, label = { Text(l) })
+                }
+            }
+        }
+        val loanMode = original == null && type == "TRANSFER" && loanDir != null
+        if (loanMode) {
+            val kind = if (loanDir == "LENT" || loanDir == "RECEIVED") LoanKind.LENT else LoanKind.BORROWED
+            val repay = loanDir == "PAYBACK" || loanDir == "RECEIVED"
+            val mine = loans.filter { it.kind == kind }
+            Text(if (repay) "Whose loan" else "Person", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(Modifier.horizontalScrollCompat(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (!repay) FilterChip(loanPick == null, { loanPick = null }, label = { Text("New person") })
+                mine.forEach { l -> FilterChip(loanPick == l.account.id, { loanPick = l.account.id }, label = { Text("${l.person} · ${Money.format(l.pending.coerceAtLeast(0), showPaise = false)}") }) }
+            }
+            if (!repay && loanPick == null) OutlinedTextField(person, { person = it }, Modifier.fillMaxWidth(), label = { Text(if (kind == LoanKind.LENT) "Lent to" else "Borrowed from") }, singleLine = true)
+            loans.firstOrNull { it.account.id == loanPick }?.let { l -> Money.parseToPaise(amount)?.let { p ->
+                val now = l.pending.coerceAtLeast(0); val after = if (repay) now - p else now + p
+                Text("${l.person}: ${Money.format(now, showPaise = false)} → ${Money.format(after.coerceAtLeast(0), showPaise = false)}" + if (after < 0) " (${Money.format(-after, showPaise = false)} more than owed)" else "", fontSize = 13.sp)
+            } }
+            Text("Saved on the loan (Plan › Loans). Not counted as spending or income.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (!loanMode) OutlinedTextField(merchant, { merchant = it }, Modifier.fillMaxWidth(), label = { Text("Merchant or payee") }, singleLine = true)
+        if (!loanMode) Field("Category", categoryPath(categoryId, catById)) { showCat = true }
         Field("Date", formatDay(dateMillis)) { showDate = true }
-        Field("Account", accounts.firstOrNull { it.id == accountId }?.name ?: "None") { showAcct = true }
+        val loanOut = loanDir == "LENT" || loanDir == "PAYBACK"
+        Field(if (original == null && type == "TRANSFER" && loanDir != null) (if (loanOut) "Paid from account" else "Received into account") else "Account",
+            accounts.firstOrNull { it.id == accountId }?.let { it.name + if (it.isDebitCard()) " (debit card)" else "" } ?: "None") { showAcct = true }
         DropdownMenu(expanded = showAcct, onDismissRequest = { showAcct = false }) {
             DropdownMenuItem(text = { Text("None") }, onClick = { accountId = null; showAcct = false })
-            accounts.forEach { a -> DropdownMenuItem(text = { Text(a.name) }, onClick = { accountId = a.id; showAcct = false }) }
+            (if (type == "TRANSFER") ownOnly else pickable).forEach { a -> DropdownMenuItem(text = { Text(a.name + if (a.isDebitCard()) " (debit card)" else "") }, onClick = { accountId = a.id; showAcct = false }) }
         }
-        if (type == "TRANSFER") {
+        if (type == "TRANSFER" && !(original == null && loanDir != null)) {
             Field("To / from account", accounts.firstOrNull { it.id == toAccountId }?.name ?: "Outside Kosh") { showToAcct = true }
             DropdownMenu(expanded = showToAcct, onDismissRequest = { showToAcct = false }) {
                 DropdownMenuItem(text = { Text("Outside Kosh") }, onClick = { toAccountId = null; showToAcct = false })
-                accounts.filter { it.id != accountId }.forEach { a -> DropdownMenuItem(text = { Text(a.name) }, onClick = { toAccountId = a.id; showToAcct = false }) }
+                ownOnly.filter { it.id != accountId }.forEach { a -> DropdownMenuItem(text = { Text(a.name) }, onClick = { toAccountId = a.id; showToAcct = false }) }
             }
             Text("Transfers between your own accounts, card bill payments and ATM cash are never counted as income or spending.",
                 fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -201,6 +281,8 @@ fun EditTransactionScreen(main: MainViewModel, txnId: Long?, onTeach: (Long) -> 
         }
         original?.let { o -> if (o.type == "EXPENSE") SplitSection(main, o) }
         original?.let { o -> PlanActions(main, o) }
+        original?.let { o -> LoanLinkSection(main, o) { onDone() } }
+        original?.let { o -> AttachmentsSection(main, o.id) }
         original?.let { HistorySection(main, it, onTeach) }
         Spacer(Modifier.height(40.dp))
     }

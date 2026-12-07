@@ -207,6 +207,7 @@ fun InvestmentDetailScreen(main: MainViewModel, id: Long, onBack: () -> Unit, on
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { ScreenHeader(i.name, onBack) }
+        item { ReturnsCard(main, i) }
         item {
             SectionCard {
                 Row {

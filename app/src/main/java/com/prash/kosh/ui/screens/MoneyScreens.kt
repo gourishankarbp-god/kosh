@@ -1,5 +1,7 @@
 package com.prash.kosh.ui.screens
 
+import com.prash.kosh.data.isOwnMoney
+
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -84,7 +86,8 @@ data class MoneySummary(val bankTotal: Long, val cash: Long, val cardOutstanding
 fun moneySummary(accounts: List<AccountEntity>, flows: List<AccountFlow>): MoneySummary {
     val byId = flows.associateBy { it.accountId }
     return MoneySummary(
-        bankTotal = accounts.filter { it.kind == "BANK" || it.kind == "WALLET" }.sumOf { balanceOf(it, byId[it.id]) },
+        // Loan accounts (money lent/borrowed) and debit cards are not your money; they are left out (same as the web).
+        bankTotal = accounts.filter { (it.kind == "BANK" || it.kind == "WALLET") && it.isOwnMoney() }.sumOf { balanceOf(it, byId[it.id]) },
         cash = accounts.filter { it.kind == "CASH" }.sumOf { balanceOf(it, byId[it.id]) },
         cardOutstanding = accounts.filter { it.kind == "CARD" }.sumOf { outstandingOf(it, byId[it.id]) },
     )
@@ -117,7 +120,7 @@ fun AccountsScreen(main: MainViewModel, onBack: () -> Unit, onOpenAccount: (Long
             }
         }
         listOf("BANK" to "Bank accounts", "CARD" to "Credit cards", "CASH" to "Cash", "WALLET" to "Wallets").forEach { (kind, title) ->
-            val list = accounts.filter { it.kind == kind }
+            val list = accounts.filter { it.kind == kind && it.isOwnMoney() }
             if (list.isNotEmpty()) {
                 item(key = "h$kind") { Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp)) }
                 items(list, key = { it.id }) { a ->
@@ -141,6 +144,7 @@ fun AccountsScreen(main: MainViewModel, onBack: () -> Unit, onOpenAccount: (Long
             }
         }
         item { OutlinedButton(onClick = { editing = AccountEntity(name = "", kind = "BANK") }) { Text("Add account") } }
+        item { DebitCardsSection(main) }
     }
 
     fixing?.let { a ->

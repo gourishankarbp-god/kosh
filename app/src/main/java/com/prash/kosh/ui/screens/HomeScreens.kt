@@ -1,5 +1,10 @@
 package com.prash.kosh.ui.screens
 
+import com.prash.kosh.data.suggestLoan
+import com.prash.kosh.data.linkToLoan
+import com.prash.kosh.data.loanKind
+import com.prash.kosh.data.loanPerson
+
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.horizontalScroll
@@ -18,6 +23,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -166,6 +172,8 @@ fun DashboardScreen(main: MainViewModel, vm: DashboardViewModel, onOpenTxn: (Lon
                     color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
             }
         }
+        item { LoansSummaryCard(main) { onOpen("loans") } }
+        item { RunwayCard(main) }
         item { SectionCard(title = "Last 6 months") { MonthlyBars(s.trend) } }
         item {
             SectionCard(title = "Recent") {
@@ -262,6 +270,7 @@ fun ReviewScreen(main: MainViewModel, onOpenTxn: (Long) -> Unit) {
         }
         if (queue.isEmpty()) item { EmptyState("All clear. Nothing needs your attention.") }
         items(queue, key = { it.id }) { t ->
+            if (t.status == TxnStatus.SUSPECTED_DUPLICATE.name && t.linkedTxnId != null) { DuplicateCompare(main, t, onOpenTxn); return@items }
             ReviewCard(t, cats, main, onOpenTxn,
                 onApprove = { scope.launch { repo.setStatus(t.id, TxnStatus.POSTED) } },
                 onReject = { scope.launch { repo.setStatus(t.id, TxnStatus.REJECTED) } },
@@ -295,6 +304,19 @@ private fun ReviewCard(
                 OutlinedButton(onClick = onReject) { Text("Reject") }
             }
         }
+        if (!isDup) LoanSuggestion(main, t)
+    }
+}
+
+/** "Repayment to Ravi?" when the payee matches someone with an open loan; one tap links and approves. */
+@Composable
+private fun LoanSuggestion(main: MainViewModel, t: TransactionEntity) {
+    val scope = rememberCoroutineScope()
+    var loan by remember(t.id) { mutableStateOf<com.prash.kosh.data.AccountEntity?>(null) }
+    LaunchedEffect(t.id) { loan = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { main.repo.suggestLoan(t) } }
+    val l = loan ?: return
+    TextButton(onClick = { scope.launch { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { main.repo.linkToLoan(t.id, l.id); main.repo.setStatus(t.id, TxnStatus.POSTED) } } }) {
+        Text(if (l.loanKind() == com.prash.kosh.data.LoanKind.BORROWED) "Repayment to ${l.loanPerson()}? Link to the loan" else "${l.loanPerson()} paying you back? Link to the loan")
     }
 }
 

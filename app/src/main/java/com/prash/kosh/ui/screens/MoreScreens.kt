@@ -88,11 +88,14 @@ fun ScreenHeader(title: String, onBack: () -> Unit) {
 fun MoreScreen(onOpen: (String) -> Unit) {
     val entries = listOf(
         "sync" to ("Sync & archive" to "Google Drive sync with the web app; months older than a year"),
-        "assistant" to ("AI assistant" to "Ask questions, monthly summary, read unknown messages"),
+        "assistant" to ("AI assistant" to "On-device AI: ask questions, spot unusual spending, monthly summary"),
         "capture" to ("Capture & import" to "SMS, app alerts, screenshots, CSV statements"),
         "accounts" to ("Accounts" to "Banks, cards, cash and balances"),
         "cash" to ("Cash" to "Cash in hand, withdrawals and cash spending"),
         "reports" to ("Reports" to "Monthly, yearly, category, merchant, cash, transfers, LIC & bonds"),
+        "tax" to ("Tax export" to "Financial-year CSV with 80C, 80D, HRA… for your CA"),
+        "loans" to ("Loans" to "Money lent and borrowed"),
+        "shared" to ("Shared bills" to "Trips and flatmates: who owes whom"),
         "recognition" to ("Recognition & data" to "Confidence thresholds and how long SMS text is kept"),
         "categories" to ("Categories" to "Rename, add subcategories, hide"),
         "merchants" to ("Merchant rules" to "Which merchant goes in which category"),
@@ -261,6 +264,7 @@ fun CategoriesScreen(main: MainViewModel, onBack: () -> Unit) {
                         Switch(fixed, { fixed = it }); Text("  Fixed expense (rent, bills, EMIs)")
                     }
                     if (c.kind == "EXPENSE") Text("Fixed expenses count towards the recurring expense ratio. Subcategories inherit it.", fontSize = 12.sp)
+                    if (c.kind != "TRANSFER") TaxSectionRow(main, c.id)
                 }
             },
             confirmButton = {

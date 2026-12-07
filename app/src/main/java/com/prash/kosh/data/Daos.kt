@@ -111,6 +111,11 @@ interface TransactionDao {
         WHERE type = 'EXPENSE' AND dateMillis BETWEEN :from AND :to AND status IN $COUNTED GROUP BY topCategory""")
     suspend fun expenseByTop(from: Long, to: Long): List<CategoryTotal>
 
+    /** Spending per exact category (subcategory budgets). */
+    @Query("""SELECT IFNULL(categoryId, 'other') AS topCategory, SUM(amountPaise) AS total FROM expense_lines
+        WHERE type = 'EXPENSE' AND dateMillis BETWEEN :from AND :to AND status IN $COUNTED GROUP BY topCategory""")
+    suspend fun expenseByCategory(from: Long, to: Long): List<CategoryTotal>
+
     /** Recurring = matched to a recurring rule, or in a category (or parent) marked fixed. Month buckets in IST. */
     @Query("""SELECT strftime('%Y-%m', (t.dateMillis / 1000) + 19800, 'unixepoch') AS month, 'RECURRING' AS type, SUM(t.amountPaise) AS total
         FROM expense_lines t LEFT JOIN categories c ON c.id = t.categoryId LEFT JOIN categories p ON p.id = c.parentId
@@ -142,6 +147,8 @@ interface TransactionDao {
     suspend fun unmatchedForRecurring(type: String, from: Long, to: Long): List<TransactionEntity>
 
     @Query("SELECT * FROM transactions") suspend fun all(): List<TransactionEntity>
+    /** Changes whenever any transaction is added, edited or removed (cheap trigger for recomputing screens). */
+    @Query("SELECT COUNT(*) || ':' || IFNULL(MAX(updatedAt), 0) || ':' || IFNULL(SUM(amountPaise), 0) FROM transactions") fun observeChangeKey(): Flow<String>
     @Insert suspend fun insertAll(items: List<TransactionEntity>)
     @Query("DELETE FROM transactions") suspend fun clear()
 }

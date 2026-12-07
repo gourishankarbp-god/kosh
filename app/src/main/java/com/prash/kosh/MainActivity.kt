@@ -214,6 +214,10 @@ internal fun KoshNav(app: KoshApp) {
             composable("backup") { BackupScreen(main, back) }
             composable("security") { SecurityScreen(back) }
             composable("appearance") { AppearanceScreen(back) }
+            composable("loans") { com.prash.kosh.ui.screens.LoansScreen(main, back, open) }
+            composable("shared") { com.prash.kosh.ui.screens.SharedGroupsScreen(main, back) { id -> nav.navigate("shared/$id") } }
+            composable("shared/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) { com.prash.kosh.ui.screens.SharedGroupScreen(main, it.arguments!!.getLong("id"), back) }
+            composable("tax") { com.prash.kosh.ui.screens.TaxExportScreen(main, back) }
             composable("plan") { com.prash.kosh.ui.screens.PlanScreen(main) { nav.navigate(it) } }
             composable("budgets") { com.prash.kosh.ui.screens.BudgetsScreen(main, back) }
             composable("upcoming") { com.prash.kosh.ui.screens.UpcomingScreen(main, back) }

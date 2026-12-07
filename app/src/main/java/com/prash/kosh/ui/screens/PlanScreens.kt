@@ -205,6 +205,12 @@ fun PlanScreen(main: MainViewModel, onOpen: (String) -> Unit) {
             }
         }
         item {
+            HubCard("Loans (lent & borrowed)", onClick = { onOpen("loans") }) { Text("Money you lent or borrowed, repayments and due dates.", fontSize = 13.sp) }
+        }
+        item {
+            HubCard("Shared bills", onClick = { onOpen("shared") }) { Text("Trips and flatmates: who paid, who owes whom.", fontSize = 13.sp) }
+        }
+        item {
             HubCard("Cash", onClick = { onOpen("cash") }) { Text("Cash in hand, ATM withdrawals and cash spending.", fontSize = 13.sp) }
         }
         item {
@@ -289,10 +295,15 @@ fun BudgetsScreen(main: MainViewModel, onBack: () -> Unit) {
             }
         }
         if (rows.isEmpty()) item { EmptyState("No budgets yet. Tap “Set a budget” and choose a category.") }
-        items(rows.sortedByDescending { it.percent }, key = { it.categoryId }) { r ->
-            SectionCard(Modifier.clickable { editing = r.categoryId }) {
+        // Main budgets by how full they are; each one's subcategory budgets right under it, indented.
+        val isSub = { r: com.prash.kosh.data.BudgetRow -> '.' in r.categoryId && rows.any { it.categoryId == r.categoryId.substringBefore('.') } }
+        val ordered = rows.filter { !isSub(it) }.sortedByDescending { it.percent }.flatMap { top -> listOf(top) + rows.filter { isSub(it) && it.categoryId.substringBefore('.') == top.categoryId }.sortedByDescending { it.percent } }
+        items(ordered, key = { it.categoryId }) { r ->
+            val sub = isSub(r)
+            val subs = rows.filter { isSub(it) && it.categoryId.substringBefore('.') == r.categoryId }
+            SectionCard(Modifier.padding(start = if (sub) 20.dp else 0.dp).animateItem().clickable { editing = r.categoryId }) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(byId[r.categoryId]?.name ?: r.categoryId, Modifier.weight(1f), fontWeight = FontWeight.Medium)
+                    Text((if (sub) "↳ " else "") + (byId[r.categoryId]?.name ?: r.categoryId), Modifier.weight(1f), fontWeight = if (sub) FontWeight.Normal else FontWeight.Medium)
                     Text("${r.percent}%", fontWeight = FontWeight.SemiBold, color = if (r.percent >= 100) Expense.forTheme() else MaterialTheme.colorScheme.onSurface)
                 }
                 BudgetBar(r.percent, Modifier.padding(vertical = 6.dp))
@@ -300,6 +311,12 @@ fun BudgetsScreen(main: MainViewModel, onBack: () -> Unit) {
                     (if (r.availablePaise > r.limitPaise) " (incl. ${Money.format(r.availablePaise - r.limitPaise, showPaise = false)} rolled over)" else "") +
                     " · " + (if (r.remainingPaise >= 0) "${Money.format(r.remainingPaise, showPaise = false)} left" else "${Money.format(-r.remainingPaise, showPaise = false)} over"),
                     fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (!sub && subs.isNotEmpty()) {
+                    val rest = r.availablePaise - subs.sumOf { it.availablePaise }
+                    Text(if (rest < 0) "Subcategory budgets add up to ${Money.format(subs.sumOf { it.availablePaise }, showPaise = false)}, ${Money.format(-rest, showPaise = false)} more than this budget"
+                        else "${Money.format(rest, showPaise = false)} not given to a subcategory", fontSize = 12.sp,
+                        color = if (rest < 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
         }
         item { Button(onClick = { picking = true }) { Text("Set a budget") } }
@@ -307,7 +324,7 @@ fun BudgetsScreen(main: MainViewModel, onBack: () -> Unit) {
             color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
 
-    if (picking) CategoryPickerDialog(cats.filter { it.parentId == null }, setOf("EXPENSE"), onPick = { editing = it.id; picking = false }, onDismiss = { picking = false })
+    if (picking) CategoryPickerDialog(cats, setOf("EXPENSE"), onPick = { editing = it.id; picking = false }, onDismiss = { picking = false })
 
     editing?.let { catId ->
         val existing = rows.firstOrNull { it.categoryId == catId }
@@ -323,7 +340,7 @@ fun BudgetsScreen(main: MainViewModel, onBack: () -> Unit) {
                         Switch(rollover, { rollover = it })
                         Text("  Carry unspent money to next month", fontSize = 14.sp)
                     }
-                    Text("Covers this category and all its subcategories. Alerts at 80% and 100%.", fontSize = 12.sp)
+                    Text(if ('.' in catId) "Counts only this subcategory; it also counts inside its main category's budget. Alerts at 80% and 100%." else "Covers this category and all its subcategories. Alerts at 80% and 100%.", fontSize = 12.sp)
                 }
             },
             confirmButton = {
@@ -352,6 +369,7 @@ fun UpcomingScreen(main: MainViewModel, onBack: () -> Unit) {
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { ScreenHeader("Upcoming payments", onBack) }
+        item { BillsCalendar(main) }
         item { NotificationPermissionCard("before recurring payments, LIC and insurance premiums, bond and RD instalments are due") }
         item {
             SectionCard(title = "Next 60 days") {

@@ -219,9 +219,12 @@ data class BudgetRow(
 }
 
 suspend fun Repository.budgetRows(month: YearMonth): List<BudgetRow> {
-    val spent = db.transactions().expenseByTop(month.startMs(), month.endMs()).associate { it.topCategory to it.total }
+    // A main category's budget counts everything under it; a subcategory's budget counts only that subcategory (same as the web).
     val prev = month.minusMonths(1)
-    val prevSpent = db.transactions().expenseByTop(prev.startMs(), prev.endMs()).associate { it.topCategory to it.total }
+    val spent = db.transactions().expenseByTop(month.startMs(), month.endMs()).associate { it.topCategory to it.total } +
+        db.transactions().expenseByCategory(month.startMs(), month.endMs()).filter { '.' in it.topCategory }.associate { it.topCategory to it.total }
+    val prevSpent = db.transactions().expenseByTop(prev.startMs(), prev.endMs()).associate { it.topCategory to it.total } +
+        db.transactions().expenseByCategory(prev.startMs(), prev.endMs()).filter { '.' in it.topCategory }.associate { it.topCategory to it.total }
     return db.budgets().all().filter { YearMonth.parse(it.startMonth) <= month }.map { b ->
         val available = Metrics.budgetAvailable(b.monthlyLimitPaise, b.rollover, prevSpent[b.categoryId] ?: 0,
             YearMonth.parse(b.startMonth) <= prev)
@@ -230,14 +233,20 @@ suspend fun Repository.budgetRows(month: YearMonth): List<BudgetRow> {
 }
 
 internal suspend fun Repository.checkBudget(t: TransactionEntity) {
-    val top = t.categoryId?.substringBefore('.') ?: return
+    val cat = t.categoryId ?: return
+    val top = cat.substringBefore('.')
     val date = t.dateMillis.toIstDate()
     val month = YearMonth.from(date)
     if (month != YearMonth.now(IST)) return // alerts only for the current month
-    val row = budgetRows(month).firstOrNull { it.categoryId == top } ?: return
-    val crossed = Metrics.crossedThresholds(row.spentPaise - t.amountPaise, row.spentPaise, row.availablePaise)
-    val name = db.categories().get(top)?.name ?: top
-    crossed.maxOrNull()?.let { notifier.budgetAlert(name, it, row.spentPaise, row.availablePaise) }
+    val rows = budgetRows(month)
+    // The subcategory's own budget (if any) and the main category's budget can each cross 80% / 100%.
+    for (id in listOf(cat, top).distinct()) {
+        val row = rows.firstOrNull { it.categoryId == id } ?: continue
+        val crossed = Metrics.crossedThresholds(row.spentPaise - t.amountPaise, row.spentPaise, row.availablePaise)
+        val c = db.categories().get(id)
+        val name = c?.parentId?.let { p -> (db.categories().get(p)?.name ?: p) + " › " + c.name } ?: c?.name ?: id
+        crossed.maxOrNull()?.let { notifier.budgetAlert(name, it, row.spentPaise, row.availablePaise) }
+    }
 }
 
 suspend fun Repository.saveBudget(categoryId: String, limitPaise: Long, rollover: Boolean, month: YearMonth) {

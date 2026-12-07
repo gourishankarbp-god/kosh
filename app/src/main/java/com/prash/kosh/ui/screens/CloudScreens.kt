@@ -138,6 +138,7 @@ fun SyncScreen(main: MainViewModel, onBack: () -> Unit, onOpenArchive: (String) 
                 message?.let { Text(it, Modifier.padding(top = 8.dp), fontSize = 13.sp) }
             }
         }
+        item { RecoveryPhraseCard() }
         item {
             SectionCard(title = "Battery") {
                 Text("Uploads happen once, about two minutes after your last change, and only with internet. " +
@@ -163,7 +164,17 @@ fun SyncScreen(main: MainViewModel, onBack: () -> Unit, onOpenArchive: (String) 
         items(archive, key = { it.month }) { a -> ArchiveRow(a) { onOpenArchive(a.month) } }
     }
 
-    if (askPass) PassphraseDialog(onDismiss = { askPass = false }) { pass ->
+    var askPhrase by remember { mutableStateOf(false) }
+    if (askPhrase) RecoveryJoinDialog(onDismiss = { askPhrase = false }) { words ->
+        askPhrase = false
+        scope.launch {
+            busy = true
+            message = try { withContext(Dispatchers.IO) { app.sync.setupWithPhrase(words) }; "Connected to your existing Kosh data." }
+            catch (e: com.prash.kosh.engine.RecoveryPhrase.InvalidPhrase) { e.message } catch (e: Exception) { errText(e) }
+            busy = false
+        }
+    }
+    if (askPass) PassphraseDialog(onDismiss = { askPass = false }, onPhrase = { askPass = false; askPhrase = true }) { pass ->
         askPass = false
         scope.launch {
             busy = true
@@ -196,7 +207,7 @@ private fun ArchiveRow(a: ArchiveIndexEntity, onClick: () -> Unit) {
 }
 
 @Composable
-fun PassphraseDialog(onDismiss: () -> Unit, onOk: (String) -> Unit) {
+fun PassphraseDialog(onDismiss: () -> Unit, onPhrase: (() -> Unit)? = null, onOk: (String) -> Unit) {
     var a by remember { mutableStateOf("") }
     var b by remember { mutableStateOf("") }
     AlertDialog(onDismissRequest = onDismiss,
@@ -209,6 +220,7 @@ fun PassphraseDialog(onDismiss: () -> Unit, onOk: (String) -> Unit) {
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
                 OutlinedTextField(b, { b = it }, label = { Text("Repeat") }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
+                if (onPhrase != null) TextButton(onClick = onPhrase) { Text("Forgot it? Use your 24-word recovery phrase") }
             }
         },
         confirmButton = { TextButton(enabled = a.length >= 10 && a == b, onClick = { onOk(a) }) { Text("Continue") } },
