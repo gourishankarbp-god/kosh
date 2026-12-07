@@ -17,6 +17,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -192,6 +197,37 @@ fun SyncScreen(main: MainViewModel, onBack: () -> Unit, onOpenArchive: (String) 
         text = { Text("Your data stays on this phone and in Drive. You can connect again later with the same passphrase.") },
         confirmButton = { TextButton({ confirmOff = false; scope.launch { app.sync.disconnect(); message = "Sync is off." } }) { Text("Turn off") } },
         dismissButton = { TextButton({ confirmOff = false }) { Text("Cancel") } })
+}
+
+/** Step 2 of the CSV import: which column is which (same as the web import wizard). */
+@Composable
+private fun ColumnMapDialog(grid: List<List<String>>, start: StatementParser.Mapping, onDismiss: () -> Unit, onOk: (StatementParser.Mapping) -> Unit) {
+    var m by remember { mutableStateOf(start) }
+    val names = (grid.getOrNull(m.headerRow) ?: emptyList()).let { h -> (0 until (grid.take(50).maxOfOrNull { it.size } ?: 0)).map { i -> h.getOrNull(i)?.trim()?.ifEmpty { null } ?: "Column ${i + 1}" } }
+    @Composable fun pick(label: String, value: Int, set: (Int) -> Unit) {
+        var open by remember { mutableStateOf(false) }
+        Box { Text("$label: ${names.getOrNull(value) ?: "— none —"}", Modifier.fillMaxWidth().clickable { open = true }.padding(vertical = 8.dp), fontSize = 14.sp)
+            DropdownMenu(open, { open = false }) {
+                DropdownMenuItem(text = { Text("— none —") }, onClick = { set(-1); open = false })
+                names.forEachIndexed { i, n -> DropdownMenuItem(text = { Text(n) }, onClick = { set(i); open = false }) }
+            } }
+    }
+    AlertDialog(onDismissRequest = onDismiss, title = { Text("Choose the columns") }, text = {
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            Text("Header row: ${m.headerRow + 1}", fontSize = 13.sp)
+            Row { TextButton({ m = m.copy(headerRow = (m.headerRow - 1).coerceAtLeast(0)) }) { Text("↑") }; TextButton({ m = m.copy(headerRow = (m.headerRow + 1).coerceAtMost(grid.size - 1)) }) { Text("↓") } }
+            Text(grid.getOrNull(m.headerRow)?.joinToString(" | ")?.take(120) ?: "", fontSize = 11.sp)
+            pick("Date *", m.date) { m = m.copy(date = it) }
+            pick("Description *", m.desc) { m = m.copy(desc = it) }
+            pick("Debit (money out)", m.debit) { m = m.copy(debit = it) }
+            pick("Credit (money in)", m.credit) { m = m.copy(credit = it) }
+            pick("Single amount column", m.amount) { m = m.copy(amount = it) }
+            pick("Dr/Cr column", m.drcr) { m = m.copy(drcr = it) }
+            pick("Reference no.", m.ref) { m = m.copy(ref = it) }
+            Text("Rows read: ${StatementParser.applyMapping(grid, m).size}", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+        }
+    }, confirmButton = { TextButton(enabled = m.date >= 0 && m.desc >= 0, onClick = { onOk(m) }) { Text("Use these") } },
+        dismissButton = { TextButton(onDismiss) { Text("Cancel") } })
 }
 
 @Composable
@@ -375,6 +411,8 @@ fun ImportExtrasSection() {
     val scope = rememberCoroutineScope()
     var result by remember { mutableStateOf<String?>(null) }
     var pendingCsv by remember { mutableStateOf<List<StatementParser.Row>?>(null) }
+    var mapGrid by remember { mutableStateOf<List<List<String>>?>(null) }
+    var mapping by remember { mutableStateOf<StatementParser.Mapping?>(null) }
     val accounts by app.db.accounts().observeAll().collectAsState(initial = emptyList())
 
     val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
@@ -399,9 +437,12 @@ fun ImportExtrasSection() {
     val pickCsv = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         uri ?: return@rememberLauncherForActivityResult
         scope.launch {
-            val rows = withContext(Dispatchers.IO) { ctx.contentResolver.openInputStream(uri)?.use { StatementParser.parseCsv(it.reader().readText()) }.orEmpty() }
-            if (rows.isEmpty()) result = "No transactions found. Download the statement as CSV (Excel and PDF statements can be imported in the Kosh web app)."
-            else pendingCsv = rows
+            val g = withContext(Dispatchers.IO) { ctx.contentResolver.openInputStream(uri)?.use { StatementParser.grid(it.reader().readText()) }.orEmpty() }
+            val guess = StatementParser.guessMapping(g)
+            val rows = guess?.let { StatementParser.applyMapping(g, it) }.orEmpty()
+            if (g.isEmpty()) result = "This file is empty."
+            else if (rows.isEmpty()) { mapGrid = g; mapping = guess ?: StatementParser.Mapping(0, -1, -1) }
+            else { pendingCsv = rows; mapGrid = g; mapping = guess }
         }
     }
 
@@ -416,11 +457,16 @@ fun ImportExtrasSection() {
     }
     result?.let { Text(it, fontSize = 13.sp, color = MaterialTheme.colorScheme.primary) }
 
+    if (pendingCsv == null) mapping?.let { m0 -> mapGrid?.let { g ->
+        ColumnMapDialog(g, m0, onDismiss = { mapping = null; mapGrid = null }) { m -> mapping = m; pendingCsv = StatementParser.applyMapping(g, m).ifEmpty { null }; if (pendingCsv == null) result = "No rows could be read with those columns." }
+    } }
     pendingCsv?.let { rows ->
         AlertDialog(onDismissRequest = { pendingCsv = null },
             title = { Text("${rows.size} rows found") },
             text = {
                 Column {
+                    rows.take(3).forEach { r -> Text("${formatDay(r.dateMillis)} · ${r.narration.take(28)} · ${if (r.debit) "−" else "+"}${Money.format(r.amountPaise)}", fontSize = 12.sp) }
+                    TextButton({ pendingCsv = null }) { Text("Wrong columns? Choose them") }
                     Text("Which account is this statement for?", fontSize = 13.sp)
                     accounts.filter { it.kind != "CASH" }.forEach { a ->
                         TextButton({
