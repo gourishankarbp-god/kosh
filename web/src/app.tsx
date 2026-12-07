@@ -1,8 +1,7 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType } from 'react'
 import type { LocalDb } from './db'
 import { DriveStore, googleToken, hasToken, forgetToken, AuthRequired, type RemoteStore } from './remote'
 import { WrongPassphrase } from './crypto'
-import * as P from './pages'
 import { REVIEW_STATUSES, txns, budgetPcts } from './logic'
 import { Toasts, toast } from './toast'
 
@@ -12,11 +11,19 @@ export const useApp = () => useContext(Ctx)
 /** Re-renders when the local data changes. */
 export function useDb() { const { db } = useApp(); useSyncExternalStore(f => db.subscribe(f), () => db.version); return db }
 
-const ROUTES: [string, string, (p: { arg?: string }) => JSX.Element][] = [
-  ['home', 'Home', P.Home], ['txns', 'Transactions', P.Transactions], ['review', 'Review', P.Review], ['accounts', 'Accounts', P.Accounts],
-  ['cash', 'Cash', P.Cash], ['budgets', 'Budgets', P.Budgets], ['recurring', 'Recurring & due', P.Recurring], ['goals', 'Goals', P.Goals],
-  ['policies', 'LIC & deposits', P.Policies], ['loans', 'Loans', P.Loans], ['reports', 'Reports', P.Reports], ['import', 'Import', P.Import],
-  ['assistant', 'AI assistant', P.Assistant], ['categories', 'Categories & rules', P.Categories], ['archive', 'Archive', P.Archive], ['settings', 'Settings & sync', P.Settings],
+type PageC = ComponentType<{ arg?: string }>
+/** Each feature module is loaded on first visit (smaller first load); the service worker caches the chunks for offline use. */
+const page = (load: () => Promise<Record<string, any>>, name: string): PageC => lazy(() => load().then(m => ({ default: m[name] })))
+const NewTxn = lazy(() => import('./pages/ui').then(m => ({ default: m.TxnEditor })))
+const home = () => import('./pages/home'), money = () => import('./pages/money'), plan = () => import('./pages/plan'), invest = () => import('./pages/invest')
+const insights = () => import('./pages/insights'), more = () => import('./pages/more'), cloud = () => import('./pages/cloud')
+// Offline: once the app is idle, fetch every page module so the service worker has them all cached.
+if (typeof window !== 'undefined') setTimeout(() => [home, money, plan, invest, insights, more, cloud].forEach(f => f().catch(() => {})), 4000)
+const ROUTES: [string, string, PageC][] = [
+  ['home', 'Home', page(home, 'Home')], ['txns', 'Transactions', page(money, 'Transactions')], ['review', 'Review', page(money, 'Review')], ['accounts', 'Accounts', page(money, 'Accounts')],
+  ['cash', 'Cash', page(money, 'Cash')], ['budgets', 'Budgets', page(plan, 'Budgets')], ['recurring', 'Recurring & due', page(plan, 'Recurring')], ['goals', 'Goals', page(plan, 'Goals')],
+  ['policies', 'LIC & deposits', page(invest, 'Policies')], ['loans', 'Loans', page(plan, 'Loans')], ['reports', 'Reports', page(insights, 'Reports')], ['import', 'Import', page(more, 'Import')],
+  ['assistant', 'AI assistant', page(insights, 'Assistant')], ['categories', 'Categories & rules', page(more, 'Categories')], ['archive', 'Archive', page(cloud, 'Archive')], ['settings', 'Settings & sync', page(cloud, 'Settings')],
 ]
 /** The sidebar shows these five sections; the pages inside each appear as tabs at the top of the page. Page addresses are unchanged. */
 const GROUPS: { id: string; label: string; routes: string[] }[] = [
@@ -75,7 +82,11 @@ export function App({ db }: { db: LocalDb }) {
 
   const sync: Sync = { store, status, busy, needsSignIn, run, connect, clientId, setClientId: (s: string) => { localStorage.setItem('kosh.clientId', s.trim()); setCid(s.trim()) } }
   const [route, arg] = useRoute()
-  const Page = ROUTES.find(r => r[0] === route)?.[2] ?? P.Home
+  const Page = ROUTES.find(r => r[0] === route)?.[2] ?? ROUTES[0][2]
+  const [help, setHelp] = useState(false)
+  useShortcuts(setHelp)
+  const [adding, setAdding] = useState(false)
+  useEffect(() => { const f = () => setAdding(true); addEventListener('kosh:new', f); return () => removeEventListener('kosh:new', f) }, [])
   const group = groupOf(route)
   const [lastIn, setLastIn] = useState<Record<string, string>>({})
   useEffect(() => { setLastIn(l => l[group.id] === route ? l : { ...l, [group.id]: route }) }, [group.id, route])
@@ -90,6 +101,7 @@ export function App({ db }: { db: LocalDb }) {
           {GROUPS.map(g => <a key={g.id} href={'#/' + (g.id === group.id ? route : lastIn[g.id] ?? g.routes[0])} className={g.id === group.id ? 'on' : ''}>{g.label}{g.routes.includes('review') && <ReviewBadge />}</a>)}
           <div className="side-foot">
             <button className="link" onClick={() => setTheme(theme === 'dark' ? 'light' : theme === 'light' ? 'system' : 'dark')}>Theme: {theme}</button>
+            <button className="link" onClick={() => setHelp(true)} title="Keyboard shortcuts">Shortcuts (?)</button>
           </div>
         </nav>
         <main>
@@ -97,9 +109,11 @@ export function App({ db }: { db: LocalDb }) {
           {db.connected && needsSignIn && <div className="banner">Signed out of Google — <button onClick={() => run(true)}>Sign in & sync</button></div>}
           {DEMO && <div className="banner">Demo data — changes are not saved. Remove ?demo from the address to use your own data.</div>}
           {!DEMO && !db.connected && route !== 'settings' && <div className="banner">Not connected yet. <a href="#/settings">Connect to your phone's data</a> (Google Drive + your sync passphrase).</div>}
-          <div key={route + (arg ?? '')} className="page-anim"><Page arg={arg} /></div>
+          <div key={route + (arg ?? '')} className="page-anim"><Suspense fallback={<p className="muted">Loading…</p>}><Page arg={arg} /></Suspense></div>
         </main>
         <Toasts />
+        {adding && <Suspense fallback={null}><NewTxn onClose={() => setAdding(false)} /></Suspense>}
+        {help && <ShortcutHelp onClose={() => setHelp(false)} />}
       </div>
     </Ctx.Provider>
   )
@@ -117,4 +131,33 @@ function budgetAlerts(before: Map<string, { pct: number; name: string }>, after:
 function ReviewBadge() {
   const db = useDb(); const n = txns(db).filter(t => REVIEW_STATUSES.includes(t.status)).length
   return n ? <span className="badge">{n}</span> : null
+}
+
+/** Keyboard shortcuts (ignored while typing in a field). "g" then a letter jumps to a page. */
+export const SHORTCUTS: [string, string, string][] = [
+  ['g h', 'Home', 'home'], ['g t', 'Transactions', 'txns'], ['g r', 'Review', 'review'], ['g a', 'Accounts', 'accounts'], ['g b', 'Budgets', 'budgets'],
+  ['g c', 'Bills calendar', 'recurring'], ['g s', 'Shared expenses', 'shared'], ['g p', 'Reports', 'reports'], ['g i', 'Import', 'import'], ['g ,', 'Settings', 'settings'],
+]
+export function shortcutTarget(seq: string): string | undefined { return SHORTCUTS.find(s => s[0] === seq)?.[2] }
+function useShortcuts(setHelp: (b: boolean) => void) {
+  useEffect(() => {
+    let prefix = '', timer: any
+    const f = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement
+      if (e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(el?.tagName) || el?.isContentEditable || document.querySelector('.modal')) return
+      if (prefix) { const r = shortcutTarget(prefix + ' ' + e.key); prefix = ''; clearTimeout(timer); if (r) { e.preventDefault(); go(r) } return }
+      if (e.key === 'g') { prefix = 'g'; timer = setTimeout(() => prefix = '', 1200) }
+      else if (e.key === '?') setHelp(true)
+      else if (e.key === '/') { const q = document.querySelector<HTMLInputElement>('input[data-search]'); if (q) { e.preventDefault(); q.focus() } else { e.preventDefault(); go('txns') } }
+      else if (e.key === 'n') { e.preventDefault(); dispatchEvent(new CustomEvent('kosh:new')) }
+      else if (e.key === '.') { e.preventDefault(); dispatchEvent(new CustomEvent('kosh:privacy')) }
+    }
+    addEventListener('keydown', f); return () => removeEventListener('keydown', f)
+  }, [setHelp])
+}
+function ShortcutHelp({ onClose }: { onClose: () => void }) {
+  useEffect(() => { const f = (e: KeyboardEvent) => e.key === 'Escape' && onClose(); addEventListener('keydown', f); return () => removeEventListener('keydown', f) }, [onClose])
+  const rows: [string, string][] = [...SHORTCUTS.map(s => [s[0], s[1]] as [string, string]), ['n', 'Add a transaction'], ['/', 'Search transactions'], ['.', 'Hide / show amounts'], ['?', 'This list']]
+  return <div className="modal-bg" onMouseDown={e => e.target === e.currentTarget && onClose()}><div className="modal"><header><h3>Keyboard shortcuts</h3><button className="link" onClick={onClose}>✕</button></header>
+    <table className="tbl"><tbody>{rows.map(([k, l]) => <tr key={k}><td><kbd>{k}</kbd></td><td>{l}</td></tr>)}</tbody></table></div></div>
 }
