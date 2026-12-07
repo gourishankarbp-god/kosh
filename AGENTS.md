@@ -8,5 +8,5 @@ Rules:
 - Never store or request bank passwords, UPI PINs, OTPs or full account/card/policy numbers (last 4 only). Anything sent to Gemini must go through the masker or be aggregates. AI-derived transactions go to Review, never straight to POSTED.
 - Never commit `keystore/`, `local.properties`, API keys or passphrases.
 - Keep work battery-friendly: no polling; WorkManager constraints as documented.
-- Tests: `./gradlew testDebugUnitTest`, `cd web && npx vitest run test/web.test.ts`. Bump `versionCode`/`versionName` for every APK given to the owner. Pushing `web/**` to `main` redeploys GitHub Pages.
+- Tests: `./gradlew testDebugUnitTest`, `cd web && npx vitest run test/web.test.ts test/features.test.ts`. Bump `versionCode`/`versionName` for every APK given to the owner. Pushing `web/**` to `main` redeploys GitHub Pages.
 - The owner is non-technical about tooling: explain setup steps in plain words, one step at a time.
