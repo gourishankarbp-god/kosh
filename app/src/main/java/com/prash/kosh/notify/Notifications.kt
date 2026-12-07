@@ -77,7 +77,7 @@ class ReminderWorker(context: Context, params: WorkerParameters) : CoroutineWork
             val daysLeft = ChronoUnit.DAYS.between(today, d.dueDate)
             val window = windows[d.key] ?: 2L // SIP / LIC / RD: two days ahead
             if (daysLeft > window) return@forEach
-            if (app.settings.remindedOnce("${d.key}@${d.dueDate}@${if (daysLeft < 0) "overdue" else "due"}")) return@forEach
+            if (app.settings.remindedOnce("${d.key}@${d.dueDate}@${when { daysLeft < 0 -> "overdue"; daysLeft == 0L -> "today"; else -> "due" }}")) return@forEach
             val whenText = when {
                 daysLeft < 0 -> "was due ${d.dueDate.dayOfMonth} ${d.dueDate.month.name.lowercase().replaceFirstChar { it.uppercase() }}"
                 daysLeft == 0L -> "is due today"

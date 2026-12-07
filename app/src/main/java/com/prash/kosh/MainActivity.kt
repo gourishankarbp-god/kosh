@@ -213,6 +213,8 @@ internal fun KoshNav(app: KoshApp) {
             composable("plan") { com.prash.kosh.ui.screens.PlanScreen(main) { nav.navigate(it) } }
             composable("budgets") { com.prash.kosh.ui.screens.BudgetsScreen(main, back) }
             composable("upcoming") { com.prash.kosh.ui.screens.UpcomingScreen(main, back) }
+            composable("shared") { com.prash.kosh.ui.screens.SharedScreen(main, back) }
+            composable("runway") { com.prash.kosh.ui.screens.RunwayScreen(main, back) }
             composable("goals") { com.prash.kosh.ui.screens.GoalsScreen(main, back) }
             composable("insights") { com.prash.kosh.ui.screens.InsightsScreen(main, back) }
             composable("investments") {

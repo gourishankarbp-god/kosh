@@ -90,6 +90,17 @@ interface TransactionDao {
         ) GROUP BY accountId""")
     fun observeAccountFlows(): Flow<List<AccountFlow>>
 
+    @Query("""SELECT accountId, SUM(inflow) AS inflow, SUM(outflow) AS outflow FROM (
+        SELECT accountId, CASE WHEN direction = 'CREDIT' THEN amountPaise ELSE 0 END AS inflow,
+               CASE WHEN direction = 'DEBIT' THEN amountPaise ELSE 0 END AS outflow
+        FROM transactions WHERE accountId IS NOT NULL AND status IN $COUNTED
+        UNION ALL
+        SELECT toAccountId, CASE WHEN direction = 'DEBIT' THEN amountPaise ELSE 0 END,
+               CASE WHEN direction = 'CREDIT' THEN amountPaise ELSE 0 END
+        FROM transactions WHERE toAccountId IS NOT NULL AND status IN $COUNTED
+        ) GROUP BY accountId""")
+    suspend fun accountFlows(): List<AccountFlow>
+
     /** Every transaction touching an account (either side), newest first. */
     @Query("""SELECT * FROM transactions WHERE (accountId = :accountId OR toAccountId = :accountId) AND status != 'REJECTED'
         ORDER BY dateMillis DESC, id DESC LIMIT :limit""")
@@ -110,6 +121,15 @@ interface TransactionDao {
         SUM(amountPaise) AS total FROM expense_lines
         WHERE type = 'EXPENSE' AND dateMillis BETWEEN :from AND :to AND status IN $COUNTED GROUP BY topCategory""")
     suspend fun expenseByTop(from: Long, to: Long): List<CategoryTotal>
+
+    /** Everyday spending (not tied to a recurring payment) since [from], for the cashflow runway. */
+    @Query("""SELECT IFNULL(SUM(amountPaise), 0) FROM expense_lines WHERE type = 'EXPENSE' AND status IN $COUNTED
+        AND recurringId IS NULL AND dateMillis BETWEEN :from AND :to""")
+    suspend fun everydaySpend(from: Long, to: Long): Long
+
+    @Query("""SELECT MIN(dateMillis) FROM transactions WHERE type = 'EXPENSE' AND status IN $COUNTED
+        AND recurringId IS NULL AND dateMillis BETWEEN :from AND :to""")
+    suspend fun firstEverydaySpend(from: Long, to: Long): Long?
 
     /** Recurring = matched to a recurring rule, or in a category (or parent) marked fixed. Month buckets in IST. */
     @Query("""SELECT strftime('%Y-%m', (t.dateMillis / 1000) + 19800, 'unixepoch') AS month, 'RECURRING' AS type, SUM(t.amountPaise) AS total

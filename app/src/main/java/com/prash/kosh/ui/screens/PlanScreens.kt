@@ -218,6 +218,23 @@ fun PlanScreen(main: MainViewModel, onOpen: (String) -> Unit) {
             }
         }
         item {
+            val f = rememberRunway(main)
+            HubCard("Cashflow runway", onClick = { onOpen("runway") }) {
+                if (f == null) Text("Working it out…", fontSize = 13.sp)
+                else {
+                    KeyValue("In 30 days", Money.format(f.at(30), showPaise = false))
+                    KeyValue("In 90 days", Money.format(f.at(90), showPaise = false))
+                    Text(f.runsOutOn?.let { "Runs out around ${it.short()} at this pace" } ?: "Lasts the year at this pace", fontSize = 12.sp,
+                        color = if (f.runsOutOn != null) Expense.forTheme() else MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+        item {
+            HubCard("Shared expenses", onClick = { onOpen("shared") }) {
+                Text("Split trips, dinners and flat bills with friends; see who owes whom and settle up.", fontSize = 13.sp)
+            }
+        }
+        item {
             HubCard("Insights", onClick = { onOpen("insights") }) {
                 Text("Recurring expense ratio, quick-commerce burn rate, fixed vs variable, financial-year overview.", fontSize = 13.sp)
             }
@@ -353,6 +370,7 @@ fun UpcomingScreen(main: MainViewModel, onBack: () -> Unit) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { ScreenHeader("Upcoming payments", onBack) }
         item { NotificationPermissionCard("before recurring payments, LIC and insurance premiums, bond and RD instalments are due") }
+        item { BillsCalendar(main) }
         item {
             SectionCard(title = "Next 60 days") {
                 if (due.isEmpty()) Text("Nothing due. Add recurring payments below, or policies and bonds under LIC, insurance & bonds.", fontSize = 13.sp)
