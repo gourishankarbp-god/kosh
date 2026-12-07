@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { LocalDb } from './db'
 import { DriveStore, googleToken, hasToken, forgetToken, AuthRequired, type RemoteStore } from './remote'
 import { WrongPassphrase } from './crypto'
-import * as P from './pages'
+import * as P from './pages/index'
 import { REVIEW_STATUSES, txns, budgetPcts } from './logic'
 import { Toasts, toast } from './toast'
 

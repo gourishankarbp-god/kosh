@@ -1,0 +1,10 @@
+// Feature modules (Kosh 2.0, Phase 2). app.tsx imports every page from here.
+export * from './HomePage'
+export * from './MoneyPage'
+export * from './PlanPage'
+export * from './InvestPage'
+export * from './InsightsPage'
+export * from './CloudPage'
+export * from './MorePage'
+export { TxnEditor } from './editor'
+export { Card } from './ui'
