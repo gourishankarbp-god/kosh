@@ -7,6 +7,8 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -97,7 +99,7 @@ fun MoreScreen(onOpen: (String) -> Unit) {
         "keywords" to ("Keyword rules" to "Fallback words used when the merchant is unknown"),
         "ignored" to ("Ignored messages" to "OTPs, promotions and other skipped messages"),
         "backup" to ("Backup & restore" to "Encrypted copy to Google Drive or OneDrive"),
-        "security" to ("App lock" to "Fingerprint or PIN on open"),
+        "security" to ("Privacy & security" to "App lock, privacy mode, hide in recents"),
         "appearance" to ("Appearance & name" to "Theme and the name in your greeting"),
     )
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 16.dp)) {
@@ -501,17 +503,49 @@ private fun PasswordDialog(title: String, confirm: Boolean, onDismiss: () -> Uni
 
 @Composable
 fun SecurityScreen(onBack: () -> Unit) {
-    val app = KoshApp.get(LocalContext.current)
+    val context = LocalContext.current
+    val app = KoshApp.get(context)
     var on by remember { mutableStateOf(app.settings.appLockEnabled) }
-    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        ScreenHeader("App lock", onBack)
+    var after by remember { mutableStateOf(app.settings.lockAfterSeconds) }
+    var secure by remember { mutableStateOf(app.settings.secureScreen) }
+    val privacy by app.privacy
+    val delays = listOf(0 to "Immediately", 30 to "After 30 seconds", 120 to "After 2 minutes", 300 to "After 5 minutes")
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        ScreenHeader("Privacy & security", onBack)
         SectionCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Require fingerprint, face or PIN", fontWeight = FontWeight.Medium)
-                    Text("On opening, and after 2 minutes in the background", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Uses your phone's own screen lock — Kosh never sees it", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Switch(on, { on = it; app.settings.appLockEnabled = it })
+            }
+            if (on) {
+                Text("Lock again when I leave the app", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
+                delays.forEach { (sec, label) ->
+                    Row(Modifier.fillMaxWidth().clickable { after = sec; app.settings.lockAfterSeconds = sec }, verticalAlignment = Alignment.CenterVertically) {
+                        androidx.compose.material3.RadioButton(selected = after == sec, onClick = { after = sec; app.settings.lockAfterSeconds = sec })
+                        Text(label)
+                    }
+                }
+            }
+        }
+        SectionCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Privacy mode", fontWeight = FontWeight.Medium)
+                    Text("Show every amount as ${com.prash.kosh.engine.Money.MASKED}. Also the eye button on Home and Activity.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(privacy, { app.setPrivacy(it) })
+            }
+        }
+        SectionCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Hide in recent apps", fontWeight = FontWeight.Medium)
+                    Text("Blank preview in the app switcher and no screenshots of Kosh", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(secure, { secure = it; app.settings.secureScreen = it; (context as? com.prash.kosh.MainActivity)?.applySecureScreen(it) })
             }
         }
         Text("The database itself is always encrypted (SQLCipher, AES-256) with a key held by Android's secure hardware, whether or not the lock is on.",

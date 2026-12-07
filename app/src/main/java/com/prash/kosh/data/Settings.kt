@@ -12,6 +12,21 @@ class Settings(context: Context) {
         get() = p.getBoolean("app_lock", true)
         set(v) = p.edit { putBoolean("app_lock", v) }
 
+    /** Seconds in the background after which the app locks again: 0 = every time. */
+    var lockAfterSeconds: Int
+        get() = p.getInt("lock_after", 120)
+        set(v) = p.edit { putInt("lock_after", v) }
+
+    /** Hide Kosh's content in the recent-apps view and block screenshots (Android FLAG_SECURE). */
+    var secureScreen: Boolean
+        get() = p.getBoolean("secure_screen", false)
+        set(v) = p.edit { putBoolean("secure_screen", v) }
+
+    /** Privacy mode: every amount shows as ₹ •••• until turned off. */
+    var privacyMode: Boolean
+        get() = p.getBoolean("privacy_mode", false)
+        set(v) = p.edit { putBoolean("privacy_mode", v) }
+
     var backupUri: Uri?
         get() = p.getString("backup_uri", null)?.let(Uri::parse)
         set(v) = p.edit { putString("backup_uri", v?.toString()) }

@@ -22,6 +22,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -293,5 +295,16 @@ fun CategoryPickerDialog(
 fun EmptyState(text: String) {
     Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
         Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+    }
+}
+
+/** One-tap privacy switch: hides every amount as ₹ •••• (for using the app in public). */
+@Composable
+fun PrivacyToggle() {
+    val app = com.prash.kosh.KoshApp.get(androidx.compose.ui.platform.LocalContext.current)
+    val on by app.privacy
+    IconButton(onClick = { app.setPrivacy(!on) }) {
+        Icon(if (on) Icons.Default.VisibilityOff else Icons.Default.Visibility, if (on) "Show amounts" else "Hide amounts",
+            tint = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

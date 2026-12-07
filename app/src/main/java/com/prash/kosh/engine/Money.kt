@@ -6,6 +6,15 @@ import java.math.RoundingMode
 /** Exact money helpers. Amounts are stored as whole paise in a Long. */
 object Money {
 
+    /** Shown instead of an amount while privacy mode is on. */
+    const val MASKED = "₹ ••••"
+
+    /**
+     * Privacy mode switch, read on every format. The app points this at Compose state, so screens
+     * redraw by themselves when it changes; the engine itself stays free of Android/Compose types.
+     */
+    @Volatile var hidden: () -> Boolean = { false }
+
     /** "1,23,456.7" -> 12345670 paise. Returns null for anything that is not a positive amount. */
     fun parseToPaise(text: String): Long? {
         val cleaned = text.replace(",", "").replace(" ", "").trim().trimEnd('.')
@@ -22,7 +31,8 @@ object Money {
     }
 
     /** 12345670 -> "₹1,23,456.70" (Indian digit grouping). */
-    fun format(paise: Long, withSymbol: Boolean = true, showPaise: Boolean = true): String {
+    fun format(paise: Long, withSymbol: Boolean = true, showPaise: Boolean = true, raw: Boolean = false): String {
+        if (!raw && hidden()) return MASKED
         val negative = paise < 0
         val abs = kotlin.math.abs(paise)
         val rupees = abs / 100
@@ -34,7 +44,8 @@ object Money {
     }
 
     /** Compact form for chart labels: ₹1.2L, ₹3.4Cr, ₹950. */
-    fun compact(paise: Long): String {
+    fun compact(paise: Long, raw: Boolean = false): String {
+        if (!raw && hidden()) return MASKED
         val r = paise / 100.0
         val a = kotlin.math.abs(r)
         val sign = if (r < 0) "-" else ""
