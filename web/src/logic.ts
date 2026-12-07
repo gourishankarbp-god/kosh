@@ -254,3 +254,17 @@ export function downloadText(name: string, text: string, mime = 'text/csv') {
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: mime })); a.download = name; a.click()
   setTimeout(() => URL.revokeObjectURL(a.href), 5000)
 }
+
+/**
+ * Fields to update on the original when a suspected duplicate is merged into it: sources combined; reference, note,
+ * merchant, account and (if none or "other") category filled from the duplicate where the original has nothing.
+ * Same rule as mergeDuplicate in Repository.kt.
+ */
+export function mergeDuplicate(orig: Txn, dup: Txn): Partial<Txn> {
+  const sources = [...new Set([...orig.sources.split(','), ...dup.sources.split(',')].map(s => s.trim()).filter(Boolean))].join(',')
+  return {
+    sources, reference: orig.reference ?? dup.reference, note: orig.note ?? dup.note, merchantName: orig.merchantName ?? dup.merchantName,
+    merchantKey: orig.merchantKey ?? dup.merchantKey, accountId: orig.accountId ?? dup.accountId, accountLast4: orig.accountLast4 ?? dup.accountLast4,
+    categoryId: !orig.categoryId || orig.categoryId === 'other' ? dup.categoryId ?? orig.categoryId : orig.categoryId,
+  }
+}

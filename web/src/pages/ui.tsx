@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { useDb } from '../app'
-import { istMonth } from '../db'
+import { useApp, useDb } from '../app'
+import { istMonth, type LocalDb } from '../db'
+import type { RemoteStore } from '../remote'
 import { accounts, accountLabel, addMonths, budgetImpact, budgetStatus, cashAccount, categories, categoryPath, counted, fmtDay, fromIstDate, istDate, METHODS, money, monthLabel, parseRupees, REVIEW_STATUSES, thisMonth, TYPES, debitCards, debitCardLink, isDebitCard, resolveSpendAccount, type Account, type Category, type Txn } from '../logic'
 import { createLoan, type LoanKind } from '../loans'
 import { toast } from '../toast'
@@ -74,8 +75,9 @@ export function TxnTable({ list, limit = 300 }: { list: Txn[]; limit?: number })
 }
 
 // ====================================================================== transaction editor
-export function TxnEditor({ uid, initial, onClose }: { uid?: string; initial?: Partial<Txn>; onClose: () => void }) {
-  const db = useDb()
+export function TxnEditor({ uid, initial, attach, onClose }: { uid?: string; initial?: Partial<Txn>; attach?: File; onClose: () => void }) {
+  const db = useDb(); const { sync } = useApp()
+  const [files, setFiles] = useState<File[]>(attach ? [attach] : [])
   const orig = uid ? db.get<Txn>('transactions', uid) : undefined
   const [t, setT] = useState<Partial<Txn>>(orig ?? { type: 'EXPENSE', direction: 'DEBIT', status: 'POSTED', method: 'UPI', dateMillis: fromIstDate(istDate(Date.now())), ...initial })
   const [amt, setAmt] = useState(t.amountPaise ? String(t.amountPaise / 100) : '')
@@ -122,6 +124,7 @@ export function TxnEditor({ uid, initial, onClose }: { uid?: string; initial?: P
     existingSplits.filter(s => !splits.some(x => x.uid === s.uid)).forEach(s => db.remove('transaction_splits', s.uid))
     splits.forEach(s => db.put('transaction_splits', { transactionId: id, categoryId: s.categoryId ?? 'other', amountPaise: parseRupees(s.amt) ?? 0, note: null }, s.uid))
     if (learn && t.merchantKey && t.categoryId) db.put('merchants', { categoryId: t.categoryId, source: 'USER' }, t.merchantKey)
+    if (files.length && db.connected) Promise.all(files.map(f => attachFile(db, sync.store, id, f))).then(() => toast(files.length === 1 ? 'Receipt attached' : `${files.length} files attached`), e => toast('Could not attach: ' + e.message, 'bad'))
     onClose()
   }
   const del = () => {
@@ -159,6 +162,7 @@ export function TxnEditor({ uid, initial, onClose }: { uid?: string; initial?: P
         <button className="link" onClick={() => setSplits(splits.filter((_, j) => j !== i))}>remove</button></div>)}
       {splits.length > 0 && <small className={splitSum === amountPaise ? 'muted' : 'err'}>Parts: {money(splitSum)} of {money(amountPaise)}</small>}
     </div>}
+    {!loanMode && <Attachments txn={uid} pending={files} setPending={setFiles} />}
     {raws.length > 0 && <details><summary>Source messages ({raws.length})</summary>{raws.map(r => <pre key={r.uid}>{r.sender}: {r.body || '(text removed after the retention period)'}</pre>)}</details>}
     {err && <p className="err">{err}</p>}
     <footer>
@@ -168,4 +172,48 @@ export function TxnEditor({ uid, initial, onClose }: { uid?: string; initial?: P
       <button className="primary" onClick={() => save()}>Save</button>
     </footer>
   </Modal>
+}
+
+// ====================================================================== receipts & attachments
+/** Photos are shrunk to at most 1600 px (JPEG) before upload, so receipts stay small in Drive. */
+export async function shrinkImage(f: File, max = 1600): Promise<Blob> {
+  if (!f.type.startsWith('image/') || f.type === 'image/gif') return f
+  try {
+    const bmp = await createImageBitmap(f)
+    const k = Math.min(1, max / Math.max(bmp.width, bmp.height))
+    if (k === 1 && f.size < 600_000) return f
+    const c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k)
+    c.getContext('2d')!.drawImage(bmp, 0, 0, c.width, c.height)
+    return await new Promise<Blob>((ok, no) => c.toBlob(b => b ? ok(b) : no(new Error('Could not compress the image')), 'image/jpeg', 0.82))
+  } catch { return f }
+}
+
+/** Uploads a file (encrypted) to Drive and links it to a transaction. */
+export async function attachFile(db: LocalDb, store: RemoteStore, txnUid: string, f: File) {
+  const blob = await shrinkImage(f)
+  if (blob.size > 10 * 1024 * 1024) throw new Error('Files up to 10 MB')
+  const mime = blob.type || f.type || 'application/octet-stream'
+  const ext = mime === 'image/jpeg' ? 'jpg' : (f.name.split('.').pop() ?? 'bin').slice(0, 5)
+  const key = crypto.randomUUID() + '.' + ext
+  await db.uploadDocument(store, key, new Uint8Array(await blob.arrayBuffer()))
+  db.put('attachments', { transactionId: txnUid, kind: mime.startsWith('image/') ? 'RECEIPT' : 'FILE', name: f.name.replace(/\.[^.]+$/, '') + '.' + ext, mime, sizeBytes: blob.size, fileKey: key, addedAt: Date.now() })
+}
+
+function Attachments({ txn, pending, setPending }: { txn?: string; pending: File[]; setPending: (f: File[]) => void }) {
+  const db = useDb(); const { sync } = useApp(); const [msg, setMsg] = useState('')
+  const list = txn ? db.rows('attachments').filter(a => a.transactionId === txn) : []
+  const view = async (fileKey: string, mime: string) => {
+    setMsg('Downloading…')
+    try { const b = await db.downloadDocument(sync.store, fileKey); if (!b) return setMsg('Not in Drive yet — open sync on the phone once.'); window.open(URL.createObjectURL(new Blob([b], { type: mime })), '_blank'); setMsg('') } catch (e: any) { setMsg(e.message) }
+  }
+  return <div className="attachments">
+    <b>Receipts &amp; files</b>
+    {list.map(a => <div key={a.uid} className="row"><span>📎 {a.name}</span><small className="muted">{Math.max(1, Math.round(a.sizeBytes / 1024))} KB</small>
+      <button className="link" disabled={!db.connected} onClick={() => view(a.fileKey, a.mime)}>View</button>
+      <button className="link" onClick={() => confirm('Remove this file from the transaction?') && db.remove('attachments', a.uid)}>Remove</button></div>)}
+    {pending.map((f, i) => <div key={'p' + i} className="row"><span>📎 {f.name}</span><small className="muted">attached when you save</small><button className="link" onClick={() => setPending(pending.filter((_, j) => j !== i))}>Remove</button></div>)}
+    {db.connected ? <label className="row"><input type="file" accept="image/*,application/pdf" onChange={e => { const f = e.target.files?.[0]; if (f) setPending([...pending, f]); e.target.value = '' }} /></label>
+      : <small className="muted">Connect sync (Settings) to keep receipt photos — they are stored encrypted in your Google Drive.</small>}
+    {msg && <small className="muted">{msg}</small>}
+  </div>
 }

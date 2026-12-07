@@ -140,3 +140,10 @@ kbd { font: 12px ui-monospace, monospace; padding: 2px 6px; border: 1px solid va
 .chips { display: flex; flex-wrap: wrap; gap: 6px }
 .chip { background: var(--chip); border-radius: 999px; padding: 3px 10px; font-size: 13px }
 b.pos, .pos > b { color: var(--pos) } b.neg, .neg > b { color: var(--neg) }
+.attachments { margin: 10px 0; display: grid; gap: 4px; }
+.attachments .row { gap: 8px; align-items: center; }
+.wizard { border: 1px solid var(--line, #ddd); border-radius: 10px; padding: 12px; margin: 10px 0; overflow-x: auto; }
+.wizard .tbl td { white-space: nowrap; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+.tbl.compare th { text-align: left; width: 22%; color: var(--muted, #666); font-weight: 500 }
+.tbl.compare td { white-space: pre-wrap; word-break: break-word; vertical-align: top }
+.tbl.compare tr.diff td { background: var(--chip); font-weight: 600 }

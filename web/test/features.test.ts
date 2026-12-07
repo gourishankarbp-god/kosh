@@ -1,3 +1,4 @@
+import { mergeDuplicate, type Txn } from '../src/logic'
 import { applyMap, csvRows, guessMap, parseCsv } from '../src/statement'
 import { parseReceipt } from '../src/receipt'
 import { readFileSync } from 'node:fs'
@@ -123,5 +124,15 @@ describe('statement column map', () => {
     const g = guessMap(csvRows(csv))!
     expect([g.header, g.debit, g.credit]).toEqual([0, 3, 4])
     expect(parseCsv(csv).map(r => r.debit)).toEqual([true, false])
+  })
+})
+
+// ---------------------------------------------------------------- duplicate merge (same rule as DuplicateMergeTest.kt)
+describe('duplicate merge', () => {
+  const base = { uid: 'a', type: 'EXPENSE', direction: 'DEBIT', status: 'POSTED', amountPaise: 48600, dateMillis: 1, accountId: 'a1', accountLast4: '4821', merchantKey: null, merchantName: null, categoryId: 'other', method: 'UPI', reference: null, note: null, confidence: 100, sources: 'SMS', linkedTxnId: null, createdAt: 1, updatedAt: 1, recurringId: null, toAccountId: null } as unknown as Txn
+  it('fills gaps only', () => {
+    const dup = { ...base, uid: 'b', sources: 'NOTIFICATION,SMS', merchantName: 'Swiggy', categoryId: 'food.delivery', reference: '527312345678', note: 'dinner', accountId: 'a2', amountPaise: 99 } as Txn
+    expect(mergeDuplicate(base, dup)).toEqual({ sources: 'SMS,NOTIFICATION', reference: '527312345678', note: 'dinner', merchantName: 'Swiggy', merchantKey: null, accountId: 'a1', accountLast4: '4821', categoryId: 'food.delivery' })
+    expect(mergeDuplicate({ ...base, categoryId: 'groceries' } as Txn, dup).categoryId).toBe('groceries')
   })
 })

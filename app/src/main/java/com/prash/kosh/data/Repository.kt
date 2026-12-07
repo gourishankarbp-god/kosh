@@ -239,13 +239,12 @@ class Repository(val db: AppDatabase, var notifier: Notifier = Notifier.None) {
         if (before.status !in COUNTED_STATUSES && after.status in COUNTED_STATUSES) afterCounted(after)
     }
 
-    /** "Yes, it's a duplicate": reject this one and attach its source to the original. */
+    /** "Yes, it's a duplicate": reject this one and fill gaps in the original from it (see [mergeDuplicate]). */
     suspend fun confirmDuplicate(id: Long) = db.withTransaction {
         val dup = txns.get(id) ?: return@withTransaction
         dup.linkedTxnId?.let { origId ->
             txns.get(origId)?.let { orig ->
-                val merged = orig.copy(sources = (orig.sources.split(',') + dup.sources.split(',')).distinct().joinToString(","),
-                    reference = orig.reference ?: dup.reference, updatedAt = System.currentTimeMillis())
+                val merged = mergeDuplicate(orig, dup).copy(updatedAt = System.currentTimeMillis())
                 txns.update(merged)
                 audit(orig.id, "MERGED", orig, merged)
             }
@@ -317,3 +316,19 @@ class Repository(val db: AppDatabase, var notifier: Notifier = Notifier.None) {
 
     suspend fun saveAccount(a: AccountEntity) { if (a.id == 0L) db.accounts().insert(a) else db.accounts().update(a) }
 }
+
+/**
+ * The original with gaps filled from its duplicate: sources are combined, and the reference, note, merchant, account and
+ * (if the original has none or "other") category are taken from the duplicate only where the original has nothing.
+ * Amount, date, type and status of the original never change. Same rule as mergeDuplicate in web/src/logic.ts.
+ */
+fun mergeDuplicate(orig: TransactionEntity, dup: TransactionEntity): TransactionEntity = orig.copy(
+    sources = (orig.sources.split(',') + dup.sources.split(',')).map { it.trim() }.filter { it.isNotEmpty() }.distinct().joinToString(","),
+    reference = orig.reference ?: dup.reference,
+    note = orig.note ?: dup.note,
+    merchantName = orig.merchantName ?: dup.merchantName,
+    merchantKey = orig.merchantKey ?: dup.merchantKey,
+    accountId = orig.accountId ?: dup.accountId,
+    accountLast4 = orig.accountLast4 ?: dup.accountLast4,
+    categoryId = if (orig.categoryId == null || orig.categoryId == "other") dup.categoryId ?: orig.categoryId else orig.categoryId,
+)

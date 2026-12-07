@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useDb } from '../app'
 import { firstKeptMonth } from '../db'
-import { accounts, accountLabel, addMonths, balanceOf, cashAccount, categories, categoryPath, counted, csvEscape, downloadText, flows, fmtDay, fromIstDate, inMonth, istDate, METHODS, money, monthLabel, parseRupees, REVIEW_STATUSES, thisMonth, totals, txns, TYPES, debitCards, debitCardLink, isDebitCard, type Account, type Category, type Txn } from '../logic'
+import { accounts, accountLabel, addMonths, balanceOf, cashAccount, categories, categoryPath, counted, csvEscape, downloadText, flows, fmtDay, fromIstDate, inMonth, istDate, METHODS, money, monthLabel, parseRupees, REVIEW_STATUSES, thisMonth, totals, txns, TYPES, debitCards, debitCardLink, isDebitCard, mergeDuplicate, type Account, type Category, type Txn } from '../logic'
 import { Card, Stat, Page, Modal, Field, Empty, CategorySelect, AccountSelect, typeLabel, statusLabel, sign, TxnTable, TxnEditor } from './ui'
 
 // ====================================================================== Transactions (search & filters)
@@ -48,7 +48,7 @@ export function Review() {
   const db = useDb()
   const list = txns(db).filter(t => REVIEW_STATUSES.includes(t.status)).sort((a, b) => b.dateMillis - a.dateMillis)
   const [sel, setSel] = useState<Set<string>>(new Set())
-  const [open, setOpen] = useState<string | null>(null)
+  const [open, setOpen] = useState<string | null>(null); const [compare, setCompare] = useState<string | null>(null)
   const cats = categories(db)
   const setStatus = (ids: string[], status: string) => { ids.forEach(id => { db.put('transactions', { status, updatedAt: Date.now() }, id); db.put('audit_log', { transactionId: id, at: Date.now(), action: 'STATUS_' + status, before: null, after: null }) }); setSel(new Set()) }
   return <Page title="Review" actions={sel.size > 0 && <><button onClick={() => setStatus([...sel], 'REJECTED')}>Reject {sel.size}</button><button className="primary" onClick={() => setStatus([...sel], 'POSTED')}>Approve {sel.size}</button></>}>
@@ -60,10 +60,47 @@ export function Review() {
           <td>{fmtDay(t.dateMillis)}</td><td>{t.merchantName ?? '—'}<br /><small className="muted">{accountLabel(db, t.accountId)}</small></td><td>{categoryPath(t.categoryId, cats)}</td>
           <td><span className={'pill ' + t.status}>{statusLabel(t.status)}</span> <small>{t.confidence}%</small>{t.linkedTxnId && <small> · see {fmtDay(db.get<Txn>('transactions', t.linkedTxnId)?.dateMillis ?? 0)}</small>}</td>
           <td className={'r amt ' + t.type}>{sign(t)}{money(t.amountPaise)}</td>
-          <td className="nowrap"><button onClick={() => setStatus([t.uid], 'POSTED')}>{t.status === 'SUSPECTED_DUPLICATE' ? 'Keep both' : 'Approve'}</button> <button onClick={() => setOpen(t.uid)}>Edit</button> <button className="link" onClick={() => setStatus([t.uid], 'REJECTED')}>Reject</button></td>
+          <td className="nowrap">{t.status === 'SUSPECTED_DUPLICATE' ? <button className="primary" onClick={() => setCompare(t.uid)}>Compare</button>
+            : <button onClick={() => setStatus([t.uid], 'POSTED')}>Approve</button>} <button onClick={() => setOpen(t.uid)}>Edit</button> <button className="link" onClick={() => setStatus([t.uid], 'REJECTED')}>Reject</button></td>
         </tr>)}</tbody></table></Card>}
     {open && <TxnEditor uid={open} onClose={() => setOpen(null)} />}
+    {compare && <DuplicateCompare uid={compare} onClose={() => setCompare(null)} />}
   </Page>
+}
+
+/** Side by side: the suspected duplicate and the entry it looks like, with the differences marked. */
+function DuplicateCompare({ uid, onClose }: { uid: string; onClose: () => void }) {
+  const db = useDb(); const cats = categories(db)
+  const dup = db.get<Txn>('transactions', uid); const orig = dup?.linkedTxnId ? db.get<Txn>('transactions', dup.linkedTxnId) : undefined
+  if (!dup) return null
+  const now = Date.now()
+  const audit = (id: string, action: string, before: Txn, after: object) => db.put('audit_log', { transactionId: id, at: now, action, before: JSON.stringify(before), after: JSON.stringify({ ...before, ...after }) })
+  const status = (s: string) => { const p = { status: s, updatedAt: now }; db.put('transactions', p, uid); audit(uid, 'STATUS_' + s, dup, p); onClose() }
+  const merge = () => {
+    if (orig) { const p = { ...mergeDuplicate(orig, dup), updatedAt: now }; db.put('transactions', p, orig.uid); audit(orig.uid, 'MERGED', orig, p) }
+    status('REJECTED')
+  }
+  const msgs = (t: Txn) => db.rows('raw_messages').filter(r => r.transactionId === t.uid).map(r => `${r.sender}: ${r.body || '(text removed)'}`).join('\n') || '—'
+  const time = (ms: number) => new Date(ms).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+  const fields: [string, (t: Txn) => string][] = [
+    ['When', t => time(t.dateMillis)], ['Amount', t => money(t.amountPaise)], ['Type', t => typeLabel(t.type)], ['Merchant', t => t.merchantName ?? '—'],
+    ['Account', t => accountLabel(db, t.accountId)], ['Category', t => categoryPath(t.categoryId, cats)], ['Method', t => t.method],
+    ['Reference', t => t.reference ?? '—'], ['Note', t => t.note ?? '—'], ['Captured from', t => t.sources], ['Status', t => statusLabel(t.status)], ['Message', msgs],
+  ]
+  return <Modal title="Is this the same payment?" onClose={onClose} wide>
+    {!orig ? <p>The entry this looked like is no longer here (deleted or archived). Keep this one, or discard it.</p> : <>
+      <p className="muted">Kosh saw the same amount twice within 15 minutes. Rows that differ are highlighted.</p>
+      <table className="tbl compare"><thead><tr><th /><th>Already saved</th><th>Possible duplicate</th></tr></thead>
+        <tbody>{fields.map(([label, f]) => { const a = f(orig), b = f(dup); return <tr key={label} className={a !== b && label !== 'Status' ? 'diff' : ''}><th>{label}</th><td>{a}</td><td>{b}</td></tr> })}</tbody></table>
+    </>}
+    <footer>
+      <button className="danger" onClick={() => status('REJECTED')}>Discard this one</button>
+      <span className="grow" />
+      <button onClick={() => status('POSTED')}>Different payments — keep both</button>
+      {orig && <button className="primary" onClick={merge}>Same payment — merge</button>}
+    </footer>
+    {orig && <p className="muted">Merge keeps the saved entry and fills in anything it is missing (reference, note, category) from the duplicate.</p>}
+  </Modal>
 }
 
 // ====================================================================== Accounts
