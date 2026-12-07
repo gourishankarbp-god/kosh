@@ -1,10 +1,10 @@
-import { complete, REFS, STRING_KEYED, TABLES, TABLE_ORDER } from './schema'
+import { complete, REFS, STRING_KEYED, TABLES, TABLE_ORDER, V5_TABLES } from './schema'
 import { b64, decryptJson, deriveKey, encryptJson, Hlc, CHECK_TEXT, unb64, WrongPassphrase, decrypt, encrypt } from './crypto'
 import type { RemoteStore } from './remote'
 
 export type Row = Record<string, any> & { uid: string }
 export type Rec = { v: string; r: Record<string, any> | null }
-type State = { deviceId: string; seq: number; cursors: Record<string, number>; hlcM: number; hlcC: number; key?: CryptoKey; lastSyncAt?: number }
+type State = { deviceId: string; seq: number; cursors: Record<string, number>; hlcM: number; hlcC: number; key?: CryptoKey; lastSyncAt?: number; remoteSchema?: number; v5RefreshAt?: number }
 
 export interface Persist {
   load(): Promise<{ recs: [string, Rec][]; state?: State; outbox?: string[] }>
@@ -202,7 +202,30 @@ export class LocalDb {
     return applied
   }
 
-  async sync(store: RemoteStore) { const pushed = await this.push(store); const pulled = await this.pull(store); return { pushed, pulled } }
+  async sync(store: RemoteStore) {
+    await this.readSchema(store)
+    this.keepV5Alive()
+    const pushed = await this.push(store); const pulled = await this.pull(store); return { pushed, pulled }
+  }
+
+  /** Remembers the schema the phone has declared in kosh-meta.json (missing = 4, i.e. phone 1.1). */
+  async readSchema(store: RemoteStore) {
+    if ((this.state.remoteSchema ?? 0) >= 5) return
+    const f = (await store.list('kosh-meta')).find(x => x.name === 'kosh-meta.json')
+    if (f) this.state.remoteSchema = JSON.parse(new TextDecoder().decode(await store.download(f.id))).schema ?? 4
+  }
+
+  /**
+   * While the phone is still on 1.1 it ignores the 2.0 tables, so its snapshots leave them out and old ops
+   * files get tidied away after 14 days. Re-sending those records once a week keeps them in Drive until the
+   * phone is updated (then kosh-meta.json says schema 5 and this stops).
+   */
+  keepV5Alive(now = Date.now()) {
+    if ((this.state.remoteSchema ?? 4) >= 5) return
+    if (now - (this.state.v5RefreshAt ?? 0) < 7 * 86_400_000) return
+    for (const t of V5_TABLES) for (const u of this.tables.get(t)!.keys()) this.outbox.add(`${t}|${u}`)
+    this.state.v5RefreshAt = now
+  }
 
   /** Newest version wins; remote changes are not echoed back. */
   apply(changes: any[]): number {

@@ -20,7 +20,7 @@ import org.robolectric.annotation.Config
 class MigrationTest {
     @get:Rule val helper = MigrationTestHelper(InstrumentationRegistry.getInstrumentation(), AppDatabase::class.java)
 
-    @Test fun v1ToV2KeepsDataAndAddsTables() {
+    @Test fun v1ToV5KeepsDataAndAddsTables() {
         helper.createDatabase("mig.db", 1).apply {
             execSQL("INSERT INTO categories (id, name, parentId, kind, icon, sortOrder, hidden) VALUES ('housing', 'Housing and Rent', NULL, 'EXPENSE', 'home', 1, 0)")
             execSQL("INSERT INTO categories (id, name, parentId, kind, icon, sortOrder, hidden) VALUES ('housing.rent', 'Rent', 'housing', 'EXPENSE', 'home', 2, 0)")
@@ -33,9 +33,10 @@ class MigrationTest {
         helper.runMigrationsAndValidate("mig.db", 2, true, Migrations.V1_TO_V2).close()
         helper.runMigrationsAndValidate("mig.db", 3, true, Migrations.V2_TO_V3).close()
         helper.runMigrationsAndValidate("mig.db", 4, true, Migrations.V3_TO_V4).close()
+        helper.runMigrationsAndValidate("mig.db", 5, true, Migrations.V4_TO_V5).close()
 
         val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
-        val db = Room.databaseBuilder(ctx, AppDatabase::class.java, "mig.db").addMigrations(Migrations.V1_TO_V2, Migrations.V2_TO_V3, Migrations.V3_TO_V4).addCallback(Migrations.TRIGGERS_CALLBACK).allowMainThreadQueries().build()
+        val db = Room.databaseBuilder(ctx, AppDatabase::class.java, "mig.db").addMigrations(Migrations.V1_TO_V2, Migrations.V2_TO_V3, Migrations.V3_TO_V4, Migrations.V4_TO_V5).addCallback(Migrations.TRIGGERS_CALLBACK).allowMainThreadQueries().build()
         runBlocking {
             val t = db.transactions().all().single()
             assertEquals(2800000L, t.amountPaise)
@@ -48,6 +49,11 @@ class MigrationTest {
             assertNull(t.toAccountId)
             assertEquals("Reimbursement", db.categories().get("income.reimbursement")!!.name)
             assertTrue(db.taught().all().isEmpty())
+            // v5 tables exist, start empty and are synced.
+            assertTrue(db.v5().groups().isEmpty())
+            assertTrue(db.v5().taxSections().isEmpty())
+            assertTrue(db.v5().allAttachments().isEmpty())
+            db.v5().upsertGroup(SharedGroupEntity(name = "Goa trip", members = "You|Ravi", createdAt = 1))
             // Change capture works after the upgrade.
             db.transactions().update(t.copy(note = "rent"))
             assertTrue(db.sync().outboxCount() >= 1)

@@ -20,6 +20,7 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
@@ -42,6 +43,8 @@ interface SyncState {
     var hlcCounter: Int
     var key: ByteArray?
     var uploadedDocs: Set<String>
+    /** Highest data schema this device has written into kosh-meta.json (0 = never). */
+    var schemaMarked: Int
 }
 
 class MemorySyncState(override var deviceId: String = "a-" + UUID.randomUUID().toString().take(8)) : SyncState {
@@ -51,6 +54,7 @@ class MemorySyncState(override var deviceId: String = "a-" + UUID.randomUUID().t
     override var hlcCounter = 0
     override var key: ByteArray? = null
     override var uploadedDocs: Set<String> = emptySet()
+    override var schemaMarked = 0
 }
 
 /**
@@ -90,8 +94,12 @@ class SyncEngine(
             "goal_contributions" to mapOf("goalId" to "savings_goals"),
             "recurring_rules" to mapOf("accountId" to "accounts"),
             "documents" to mapOf("investmentId" to "investments"),
+            "shared_entries" to mapOf("groupId" to "shared_groups", "transactionId" to "transactions"),
+            "attachments" to mapOf("transactionId" to "transactions"),
         )
-        private val STRING_KEYED = setOf("categories", "merchants", "budgets", "archive_index")
+        private val STRING_KEYED = setOf("categories", "merchants", "budgets", "archive_index", "category_tax")
+        /** Data schema this build writes; stored in kosh-meta.json so other devices know new tables are understood. */
+        const val SCHEMA = 5
         private val OPS = Regex("""^ops-([A-Za-z0-9-]+)-(\d{10})\.kosh$""")
         val IST: ZoneId = ZoneId.of("Asia/Kolkata")
     }
@@ -118,7 +126,7 @@ class SyncEngine(
             val salt = SyncCrypto.newSalt()
             val k = SyncCrypto.deriveKey(passphrase, salt)
             val meta = buildJsonObject {
-                put("format", FORMAT); put("salt", SyncCrypto.b64(salt)); put("iterations", SyncCrypto.ITERATIONS)
+                put("format", FORMAT); put("schema", SCHEMA); put("salt", SyncCrypto.b64(salt)); put("iterations", SyncCrypto.ITERATIONS)
                 put("check", SyncCrypto.b64(SyncCrypto.encrypt(k, SyncCrypto.CHECK_TEXT.toByteArray())))
             }
             store.upload("kosh-meta.json", meta.toString().toByteArray())
@@ -138,6 +146,38 @@ class SyncEngine(
         pull()
         if (hasOwnData) { enqueueEverything(); push() }
         return SetupResult.JoinedExisting
+    }
+
+    /**
+     * Joins with the raw sync key from a recovery phrase instead of the passphrase. The key is checked
+     * against kosh-meta.json, so a wrong phrase fails like a wrong passphrase.
+     */
+    suspend fun setupWithKey(k: ByteArray): SetupResult {
+        val metaFile = store.list("kosh-meta").firstOrNull { it.name == "kosh-meta.json" } ?: error("No Kosh data in this Google account yet")
+        val meta = json.parseToJsonElement(String(store.download(metaFile.id))).jsonObject
+        val check = runCatching { String(SyncCrypto.decrypt(k, SyncCrypto.unb64(meta["check"]!!.jsonPrimitive.content))) }.getOrNull()
+        if (check != SyncCrypto.CHECK_TEXT) throw SyncCrypto.WrongPassphrase()
+        state.key = k
+        val hasOwnData = db.transactions().all().isNotEmpty()
+        if (!hasOwnData) db.sync().clearAllOutbox()
+        pull()
+        if (hasOwnData) { enqueueEverything(); push() }
+        return SetupResult.JoinedExisting
+    }
+
+    /** The raw 32-byte sync key (for the recovery phrase); null when sync is off. */
+    fun currentKey(): ByteArray? = state.key
+
+    /** Records in kosh-meta.json that this schema is in use, so the web app stops its compatibility measures. */
+    suspend fun markSchema() {
+        if (state.schemaMarked >= SCHEMA) return
+        val f = store.list("kosh-meta").firstOrNull { it.name == "kosh-meta.json" } ?: return
+        val meta = json.parseToJsonElement(String(store.download(f.id))).jsonObject
+        if ((meta["schema"]?.jsonPrimitive?.intOrNull ?: 0) < SCHEMA) {
+            val updated = JsonObject(meta + ("schema" to JsonPrimitive(SCHEMA)))
+            store.upload("kosh-meta.json", updated.toString().toByteArray(), f.id)
+        }
+        state.schemaMarked = SCHEMA
     }
 
     /** Puts every row of every synced table in the outbox (first upload, or merging a device that already has data). */
@@ -507,13 +547,14 @@ class SyncEngine(
     suspend fun syncDocuments(dir: java.io.File) {
         val remote = store.list("doc-").associateBy { it.name }
         val uploaded = state.uploadedDocs.toMutableSet()
-        for (d in db.extras().allDocuments()) {
-            val name = "doc-${d.fileKey}.kosh"
-            val local = java.io.File(dir, d.fileKey)
-            if (local.exists() && name !in remote && d.fileKey !in uploaded) {
-                store.upload(name, SyncCrypto.encrypt(key(), local.readBytes())); uploaded += d.fileKey
+        val keys = db.extras().allDocuments().map { it.fileKey } + db.v5().allAttachments().map { it.fileKey }
+        for (fileKey in keys) {
+            val name = "doc-$fileKey.kosh"
+            val local = java.io.File(dir, fileKey)
+            if (local.exists() && name !in remote && fileKey !in uploaded) {
+                store.upload(name, SyncCrypto.encrypt(key(), local.readBytes())); uploaded += fileKey
             } else if (!local.exists() && name in remote) {
-                local.writeBytes(SyncCrypto.decrypt(key(), store.download(remote[name]!!.id))); uploaded += d.fileKey
+                local.writeBytes(SyncCrypto.decrypt(key(), store.download(remote[name]!!.id))); uploaded += fileKey
             }
         }
         state.uploadedDocs = uploaded
@@ -523,6 +564,7 @@ class SyncEngine(
     suspend fun syncNow(docsDir: java.io.File? = null): Report {
         val pushed = push()
         val pulled = pull()
+        runCatching { markSchema() }
         docsDir?.let { syncDocuments(it) }
         val compacted = compact()
         return Report(pushed, pulled, if (compacted) 1 else 0)

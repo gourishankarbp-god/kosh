@@ -50,6 +50,9 @@ class AndroidSyncState(private val context: Context) : SyncState {
         get() = p.getStringSet("docs", emptySet()) ?: emptySet()
         set(v) = p.edit { putStringSet("docs", v) }
 
+    override var schemaMarked: Int
+        get() = p.getInt("schema", 0); set(v) = p.edit { putInt("schema", v) }
+
     var account: String?
         get() = p.getString("account", null); set(v) = p.edit { putString("account", v) }
     var lastSyncAt: Long

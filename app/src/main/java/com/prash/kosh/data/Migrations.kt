@@ -44,6 +44,20 @@ object Migrations {
         }
     }
 
+    /** 1.1 -> 2.0: new synced tables only (shared bills, tax sections, receipt attachments). */
+    val V4_TO_V5 = object : Migration(4, 5) {
+        override fun migrate(db: SupportSQLiteDatabase) { V5_CREATE.forEach(db::execSQL) }
+    }
+
+    val V5_CREATE: List<String> = listOf(
+        "CREATE TABLE IF NOT EXISTS `shared_groups` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `members` TEXT NOT NULL, `archived` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL)",
+        "CREATE TABLE IF NOT EXISTS `shared_entries` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `groupId` INTEGER NOT NULL, `dateMillis` INTEGER NOT NULL, `description` TEXT NOT NULL, `paidBy` TEXT NOT NULL, `amountPaise` INTEGER NOT NULL, `shares` TEXT NOT NULL, `isSettlement` INTEGER NOT NULL, `settleTo` TEXT, `transactionId` INTEGER, `createdAt` INTEGER NOT NULL)",
+        "CREATE INDEX IF NOT EXISTS `index_shared_entries_groupId` ON `shared_entries` (`groupId`)",
+        "CREATE TABLE IF NOT EXISTS `category_tax` (`categoryId` TEXT NOT NULL, `section` TEXT NOT NULL, PRIMARY KEY(`categoryId`))",
+        "CREATE TABLE IF NOT EXISTS `attachments` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `transactionId` INTEGER NOT NULL, `name` TEXT NOT NULL, `mime` TEXT NOT NULL, `sizeBytes` INTEGER NOT NULL, `fileKey` TEXT NOT NULL, `addedAt` INTEGER NOT NULL)",
+        "CREATE INDEX IF NOT EXISTS `index_attachments_transactionId` ON `attachments` (`transactionId`)",
+    )
+
     const val V4_CREATE_TAUGHT = "CREATE TABLE IF NOT EXISTS `taught_patterns` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `sender` TEXT, `keywords` TEXT NOT NULL, `direction` TEXT NOT NULL, `type` TEXT NOT NULL, `categoryId` TEXT NOT NULL, `amountIndex` INTEGER NOT NULL, `accountId` INTEGER, `sample` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, `matchCount` INTEGER NOT NULL, `lastMatchedAt` INTEGER)"
 
     /** Tables whose changes are synced, with the column that identifies a row locally. */
@@ -53,6 +67,7 @@ object Migrations {
         "transactions" to "id", "transaction_splits" to "id", "raw_messages" to "id", "audit_log" to "id",
         "investment_entries" to "id", "goal_contributions" to "id", "summaries" to "id", "documents" to "id",
         "archive_index" to "month",
+        "category_tax" to "categoryId", "shared_groups" to "id", "shared_entries" to "id", "attachments" to "id",
     )
 
     fun triggerSql(): List<String> = SYNCED_TABLES.flatMap { (t, k) ->

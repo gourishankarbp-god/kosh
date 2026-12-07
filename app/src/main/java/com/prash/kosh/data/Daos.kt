@@ -337,3 +337,28 @@ interface SyncDao {
     @Query("DELETE FROM sync_outbox") suspend fun clearAllOutbox()
     @Query("DELETE FROM sync_meta") suspend fun clearAllMeta()
 }
+
+@Dao
+interface V5Dao {
+    @Query("SELECT * FROM shared_groups ORDER BY archived, createdAt DESC") fun observeGroups(): Flow<List<SharedGroupEntity>>
+    @Query("SELECT * FROM shared_groups ORDER BY archived, createdAt DESC") suspend fun groups(): List<SharedGroupEntity>
+    @Query("SELECT * FROM shared_groups WHERE id = :id") suspend fun group(id: Long): SharedGroupEntity?
+    @Upsert suspend fun upsertGroup(g: SharedGroupEntity): Long
+    @Query("DELETE FROM shared_groups WHERE id = :id") suspend fun deleteGroup(id: Long)
+    @Query("SELECT * FROM shared_entries WHERE groupId = :groupId ORDER BY dateMillis DESC, id DESC") fun observeEntries(groupId: Long): Flow<List<SharedEntryEntity>>
+    @Query("SELECT * FROM shared_entries WHERE groupId = :groupId ORDER BY dateMillis DESC, id DESC") suspend fun entries(groupId: Long): List<SharedEntryEntity>
+    @Query("SELECT * FROM shared_entries") suspend fun allEntries(): List<SharedEntryEntity>
+    @Upsert suspend fun upsertEntry(e: SharedEntryEntity): Long
+    @Query("DELETE FROM shared_entries WHERE id = :id") suspend fun deleteEntry(id: Long)
+    @Query("DELETE FROM shared_entries WHERE groupId = :groupId") suspend fun deleteEntriesOf(groupId: Long)
+
+    @Query("SELECT * FROM category_tax") suspend fun taxSections(): List<CategoryTaxEntity>
+    @Query("SELECT * FROM category_tax") fun observeTaxSections(): Flow<List<CategoryTaxEntity>>
+    @Upsert suspend fun upsertTax(t: CategoryTaxEntity)
+    @Query("DELETE FROM category_tax WHERE categoryId = :categoryId") suspend fun deleteTax(categoryId: String)
+
+    @Query("SELECT * FROM attachments WHERE transactionId = :txnId ORDER BY addedAt") fun observeAttachments(txnId: Long): Flow<List<AttachmentEntity>>
+    @Query("SELECT * FROM attachments") suspend fun allAttachments(): List<AttachmentEntity>
+    @Insert suspend fun insertAttachment(a: AttachmentEntity): Long
+    @Query("DELETE FROM attachments WHERE id = :id") suspend fun deleteAttachment(id: Long)
+}

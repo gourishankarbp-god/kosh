@@ -342,3 +342,59 @@ data class AccountFlow(val accountId: Long, val inflow: Long, val outflow: Long)
 data class CategorySpend(val categoryId: String?, val total: Long)
 data class InvestmentTotal(val investmentId: Long, val contributed: Long, val withdrawn: Long, val lastContribution: Long?, val count: Int)
 data class AccountBalance(val accountId: Long, val net: Long, val inflow: Long, val outflow: Long)
+
+/* ------------------------------------------------------------------ v5 (Kosh 2.0): new tables only.
+ * Existing tables are unchanged on purpose: a phone still on 1.1 (schema 4) skips unknown tables when it
+ * syncs, but would fail on unknown columns. So 2.0 features that need storage get tables of their own. */
+
+/** A group for shared bills (trip, flat, dinner club). Members are names separated by '|'; "You" is the owner. */
+@Serializable
+@Entity(tableName = "shared_groups")
+data class SharedGroupEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val members: String,
+    val archived: Boolean = false,
+    val createdAt: Long,
+)
+
+/**
+ * A shared bill or a settle-up inside a group. [shares] is JSON {"member": paise} and adds up to [amountPaise].
+ * A settlement (isSettlement) is money [paidBy] gave to [settleTo].
+ */
+@Serializable
+@Entity(tableName = "shared_entries", indices = [Index("groupId")])
+data class SharedEntryEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val groupId: Long,
+    val dateMillis: Long,
+    val description: String,
+    val paidBy: String,
+    val amountPaise: Long,
+    val shares: String,
+    val isSettlement: Boolean = false,
+    val settleTo: String? = null,
+    val transactionId: Long? = null,
+    val createdAt: Long,
+)
+
+/** Income-tax section a category counts under (80C, 80D, 80G, 80E, 24B, HRA…), for the tax export. */
+@Serializable
+@Entity(tableName = "category_tax")
+data class CategoryTaxEntity(
+    @PrimaryKey val categoryId: String,
+    val section: String,
+)
+
+/** A receipt or bill image attached to a transaction. Bytes live in app storage and as doc-<fileKey>.kosh in Drive. */
+@Serializable
+@Entity(tableName = "attachments", indices = [Index("transactionId")])
+data class AttachmentEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val transactionId: Long,
+    val name: String,
+    val mime: String,
+    val sizeBytes: Long,
+    val fileKey: String,
+    val addedAt: Long,
+)
