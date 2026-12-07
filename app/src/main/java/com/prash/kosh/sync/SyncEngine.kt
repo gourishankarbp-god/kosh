@@ -252,11 +252,19 @@ class SyncEngine(
         }
     }
 
-    /** Sync record -> local column values, mapping uids back to local ids (unknown references become null). */
+    private val columnCache = HashMap<String, Set<String>>()
+    /** Columns this build's table has; a record from a newer or different app version may carry others. */
+    private fun columnsOf(tbl: String): Set<String> = columnCache.getOrPut(tbl) {
+        sql.query("PRAGMA table_info(`$tbl`)").use { c -> buildSet { while (c.moveToNext()) add(c.getString(c.getColumnIndexOrThrow("name"))) } }
+    }
+
+    /** Sync record -> local column values, mapping uids back to local ids (unknown references become null, unknown columns are skipped). */
     private suspend fun toValues(tbl: String, rec: JsonObject): ContentValues {
         val cv = ContentValues()
         val refs = REFS[tbl] ?: emptyMap()
+        val known = columnsOf(tbl)
         for ((k, v) in rec) {
+            if (k !in known) continue
             val target = refs[k]
             if (target != null) {
                 val local = (v as? JsonPrimitive)?.contentOrNull?.let { localFor(target, it) }
