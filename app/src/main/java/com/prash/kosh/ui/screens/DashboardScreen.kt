@@ -11,7 +11,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -35,6 +38,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -96,6 +101,8 @@ fun DashboardScreen(main: MainViewModel, vm: DashboardViewModel, onOpenTxn: (Lon
     val sumCut = Analytics.summary(input.txns, cut, input.archives)
     val prev = Analytics.summary(input.txns, prevRange, input.archives)
     val top = Analytics.byTopCategory(input.txns, input.cats, range)
+    var layout by remember { mutableStateOf(com.prash.kosh.engine.HomeLayout.parse(app.settings.homeLayout, HOME_WIDGETS.map { it.first })) }
+    var arranging by remember { mutableStateOf(false) }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
@@ -117,7 +124,6 @@ fun DashboardScreen(main: MainViewModel, vm: DashboardViewModel, onOpenTxn: (Lon
             Text(range.label() + if (sum.archivedMonths > 0) " · includes ${sum.archivedMonths} archived month(s), totals only" else "",
                 fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        item { LiquidityCard(main) { onOpen("accounts") } }
         if (pending > 0) item {
             val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
             Card(
@@ -128,61 +134,117 @@ fun DashboardScreen(main: MainViewModel, vm: DashboardViewModel, onOpenTxn: (Lon
                     Modifier.padding(16.dp), color = if (dark) Color(0xFFFFDDA0) else Color(0xFF7A4E00), fontWeight = FontWeight.Medium)
             }
         }
-        item {
-            val incChange = Analytics.changePercent(sumCut.income, prev.income)
-            val expChange = Analytics.changePercent(sumCut.netExpense, prev.netExpense)
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    KpiTile("Income", rs(sum.income), Modifier.weight(1f), valueColor = Income.forTheme(), change = incChange, onClick = { onOpen("insights") })
-                    KpiTile("Expenses", rs(sum.netExpense), Modifier.weight(1f), valueColor = Expense.forTheme(), change = expChange, goodWhenUp = false,
-                        sub = if (sum.refunds > 0) "after ${hidden(rs(sum.refunds))} refunds" else null, onClick = { onOpen("insights") })
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    KpiTile("Net savings", rs(sum.netSavings), Modifier.weight(1f),
-                        sub = sum.savingsRate?.let { r -> "$r% savings rate" + (prev.savingsRate?.let { p -> sumCut.savingsRate?.let { c -> " · ${pts(c - p)}" } } ?: "") }
-                            ?: "No income in this period", onClick = { onOpen("insights") })
-                    KpiTile("Invested & premiums", rs(sum.invested), Modifier.weight(1f), valueColor = Invest.forTheme(), sub = "Not counted as spending",
-                        onClick = { onOpen("investments") })
+        layout.filter { it.visible }.forEach { w ->
+            item(key = w.id) {
+                when (w.id) {
+                    "liquidity" -> {
+                        LiquidityCard(main) { onOpen("accounts") }
+                    }
+                    "kpis" -> {
+                    val incChange = Analytics.changePercent(sumCut.income, prev.income)
+                    val expChange = Analytics.changePercent(sumCut.netExpense, prev.netExpense)
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            KpiTile("Income", rs(sum.income), Modifier.weight(1f), valueColor = Income.forTheme(), change = incChange, onClick = { onOpen("insights") })
+                            KpiTile("Expenses", rs(sum.netExpense), Modifier.weight(1f), valueColor = Expense.forTheme(), change = expChange, goodWhenUp = false,
+                                sub = if (sum.refunds > 0) "after ${hidden(rs(sum.refunds))} refunds" else null, onClick = { onOpen("insights") })
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            KpiTile("Net savings", rs(sum.netSavings), Modifier.weight(1f),
+                                sub = sum.savingsRate?.let { r -> "$r% savings rate" + (prev.savingsRate?.let { p -> sumCut.savingsRate?.let { c -> " · ${pts(c - p)}" } } ?: "") }
+                                    ?: "No income in this period", onClick = { onOpen("insights") })
+                            KpiTile("Invested & premiums", rs(sum.invested), Modifier.weight(1f), valueColor = Invest.forTheme(), sub = "Not counted as spending",
+                                onClick = { onOpen("investments") })
+                        }
+                    }
+                    }
+                    "health" -> {
+                    val vol = Analytics.behaviour(input.txns, input.cats, range, today).volatility
+                    HealthSummaryCard(rememberHealth(main, sum.savingsRate, vol, today)) { onOpen("insights") }
+                    }
+                    "budgets" -> {
+                        BudgetWidget(main, today) { onOpen("budgets") }
+                    }
+                    "upcoming" -> {
+                        UpcomingWidget(main, today) { onOpen("upcoming") }
+                    }
+                    "findings" -> {
+                    val f = Analytics.findings(input.txns, input.cats, range, today)
+                    if (f.isNotEmpty()) InsightCard(f, cats, range) { onOpen("insights") }
+                    }
+                    "categories" -> {
+                    SectionCard(Modifier.clickable { onOpen("insights") }, title = "Where the money went") {
+                        if (top.isEmpty()) EmptyState("No expenses in this period")
+                        else {
+                            val slices = top.take(6).map { (cats[it.first]?.name ?: it.first) to it.second } +
+                                top.drop(6).sumOf { it.second }.let { if (it > 0) listOf("Everything else" to it) else emptyList() }
+                            DonutChart(slices, ChartPalette, Money.compact(sum.grossExpense))
+                            Text("Before refunds. Tap for detailed insights.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
+                        }
+                    }
+                    }
+                    "trend" -> {
+                        SectionCard(title = "Income vs expenses · last 6 months") { MonthlyBars(s.trend) }
+                    }
+                    "recent" -> {
+                    SectionCard(title = "Recent") {
+                        if (s.recent.isEmpty()) EmptyState("Nothing yet. Turn on SMS capture in More › Capture & import, or add one with +.")
+                        s.recent.forEachIndexed { i, t ->
+                            if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            TxnRow(t, cats) { onOpenTxn(t.id) }
+                        }
+                        TextButton(onClick = { onOpen("txns") }) { Text("All activity") }
+                    }
+                    }
+                    "goals" -> {
+                        GoalsWidget(main) { onOpen("goals") }
+                    }
+                    "loans" -> LoansSummaryCard(main) { onOpen("loans") }
+                    "runway" -> RunwayCard(main)
                 }
             }
         }
         item {
-            val vol = Analytics.behaviour(input.txns, input.cats, range, today).volatility
-            HealthSummaryCard(rememberHealth(main, sum.savingsRate, vol, today)) { onOpen("insights") }
+            TextButton(onClick = { arranging = true }, modifier = Modifier.fillMaxWidth()) { Text("Arrange Home") }
         }
-        item { BudgetWidget(main, today) { onOpen("budgets") } }
-        item { UpcomingWidget(main, today) { onOpen("upcoming") } }
-        item {
-            val f = Analytics.findings(input.txns, input.cats, range, today)
-            if (f.isNotEmpty()) InsightCard(f, cats, range) { onOpen("insights") }
-        }
-        item {
-            SectionCard(Modifier.clickable { onOpen("insights") }, title = "Where the money went") {
-                if (top.isEmpty()) EmptyState("No expenses in this period")
-                else {
-                    val slices = top.take(6).map { (cats[it.first]?.name ?: it.first) to it.second } +
-                        top.drop(6).sumOf { it.second }.let { if (it > 0) listOf("Everything else" to it) else emptyList() }
-                    DonutChart(slices, ChartPalette, Money.compact(sum.grossExpense))
-                    Text("Before refunds. Tap for detailed insights.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
-                }
-            }
-        }
-        item { SectionCard(title = "Income vs expenses · last 6 months") { MonthlyBars(s.trend) } }
-        item {
-            SectionCard(title = "Recent") {
-                if (s.recent.isEmpty()) EmptyState("Nothing yet. Turn on SMS capture in More › Capture & import, or add one with +.")
-                s.recent.forEachIndexed { i, t ->
-                    if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    TxnRow(t, cats) { onOpenTxn(t.id) }
-                }
-                TextButton(onClick = { onOpen("txns") }) { Text("All activity") }
-            }
-        }
-        item { LoansSummaryCard(main) { onOpen("loans") } }
-        item { RunwayCard(main) }
-        item { GoalsWidget(main) { onOpen("goals") } }
         item { Spacer(Modifier.height(72.dp)) }
     }
+    if (arranging) ArrangeHomeDialog(layout, onChange = { layout = it; app.settings.homeLayout = com.prash.kosh.engine.HomeLayout.serialize(it) }) { arranging = false }
+}
+
+/** Home widgets that can be moved or hidden (id, name shown in "Arrange Home"). Same ids as the web where both have them. */
+val HOME_WIDGETS = listOf(
+    "liquidity" to "Available money", "kpis" to "Income, expenses and savings", "health" to "Financial health", "budgets" to "Budgets",
+    "upcoming" to "Coming up", "findings" to "Worth knowing", "categories" to "Where the money went", "trend" to "Income vs expenses",
+    "recent" to "Recent", "goals" to "Goals", "loans" to "Lent & borrowed", "runway" to "Runway",
+)
+
+/** Reorder (up/down) and show/hide Home widgets; saved on this phone only. */
+@Composable
+fun ArrangeHomeDialog(layout: List<com.prash.kosh.engine.HomeLayout.Item>, onChange: (List<com.prash.kosh.engine.HomeLayout.Item>) -> Unit, onDone: () -> Unit) {
+    val names = HOME_WIDGETS.toMap()
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDone,
+        title = { Text("Arrange Home") },
+        text = {
+            LazyColumn {
+                itemsIndexed(layout, key = { _, w -> w.id }) { i, w ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        androidx.compose.material3.Switch(w.visible, { onChange(com.prash.kosh.engine.HomeLayout.toggle(layout, w.id)) },
+                            modifier = Modifier.semantics { contentDescription = "Show ${names[w.id]}" })
+                        Text(names[w.id] ?: w.id, Modifier.weight(1f).padding(start = 8.dp), fontSize = 14.sp,
+                            color = if (w.visible) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
+                        IconButton(onClick = { onChange(com.prash.kosh.engine.HomeLayout.move(layout, i, -1)) }, enabled = i > 0) {
+                            Icon(Icons.Default.KeyboardArrowUp, "Move ${names[w.id]} up") }
+                        IconButton(onClick = { onChange(com.prash.kosh.engine.HomeLayout.move(layout, i, 1)) }, enabled = i < layout.lastIndex) {
+                            Icon(Icons.Default.KeyboardArrowDown, "Move ${names[w.id]} down") }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDone) { Text("Done") } },
+        dismissButton = { TextButton(onClick = { onChange(com.prash.kosh.engine.HomeLayout.parse("", HOME_WIDGETS.map { it.first })) }) { Text("Reset") } },
+    )
 }
 
 private fun pts(d: Int) = when { d > 0 -> "▲ $d pts"; d < 0 -> "▼ ${-d} pts"; else -> "same as before" }

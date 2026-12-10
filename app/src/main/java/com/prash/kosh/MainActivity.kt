@@ -210,7 +210,7 @@ internal fun KoshNav(app: KoshApp) {
         ) {
             val open: (Long) -> Unit = { id -> nav.navigate("edit/$id") }
             composable("home") { DashboardScreen(main, dashboard, open, onOpenReview = { nav.goTab("review") }, onOpen = openAny) }
-            composable("insights") { com.prash.kosh.ui.screens.InsightsScreen(main, null, onOpenAccounts = { nav.goTab("accounts") }, onOpenRecurring = { nav.navigate("upcoming") }, onOpenReview = { nav.goTab("review") }) }
+            composable("insights") { com.prash.kosh.ui.screens.InsightsScreen(main, null, onOpenAccounts = { nav.goTab("accounts") }, onOpenRecurring = { nav.navigate("upcoming") }, onOpenReview = { nav.goTab("review") }, onOpenTxn = open) }
             composable("txns") { com.prash.kosh.ui.screens.ActivityScreen(main, txnsVm, open) }
             composable("review") { com.prash.kosh.ui.screens.ActivityScreen(main, txnsVm, open, startOnReview = true) }
             composable("accounts") { AccountsScreen(main, null) { id -> nav.navigate("account/$id") } }

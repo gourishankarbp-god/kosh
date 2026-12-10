@@ -83,6 +83,11 @@ class Settings(context: Context) {
         get() = p.getString("home_period", "THIS_MONTH") ?: "THIS_MONTH"
         set(v) = p.edit { putString("home_period", v) }
 
+    /** Home widget order and hidden widgets on this phone only (engine.HomeLayout text; empty = default). */
+    var homeLayout: String
+        get() = p.getString("home_layout", "") ?: ""
+        set(v) = p.edit { putString("home_layout", v) }
+
     var onboarded: Boolean
         get() = p.getBoolean("onboarded", false)
         set(v) = p.edit { putBoolean("onboarded", v) }

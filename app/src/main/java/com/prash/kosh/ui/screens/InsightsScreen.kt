@@ -66,6 +66,7 @@ private fun rs(p: Long) = Money.format(p, showPaise = false)
 fun InsightsScreen(
     main: MainViewModel, onBack: (() -> Unit)?,
     onOpenAccounts: (() -> Unit)? = null, onOpenRecurring: (() -> Unit)? = null, onOpenReview: (() -> Unit)? = null,
+    onOpenTxn: ((Long) -> Unit)? = null,
 ) {
     val app = KoshApp.get(LocalContext.current)
     val today = LocalDate.now(IST)
@@ -204,6 +205,8 @@ fun InsightsScreen(
                 }
             }
         }
+        // ---------------------------------------------------------- spending calendar (1.5.0)
+        item { SpendHeatmapCard(main, YearMonth.from(if (today.isBefore(range.end)) today else range.end), today, name, onOpenTxn) }
         if (b.count > 0) item {
             SectionCard(title = "When you spend") {
                 val total = (b.weekday.total + b.weekend.total).coerceAtLeast(1)

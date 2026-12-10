@@ -9,6 +9,7 @@ import { cashAccount } from './logic'
 import { loanList } from './loans'
 import { Bar, Card, Empty, Page, TxnTable } from './pages/ui'
 import { TxnEditor } from './pages/editor'
+import { ArrangeHome, SpendHeatmap, useHomeLayout } from './plan15'
 
 const HIDDEN = '₹ ••••'
 /** Amount formatter that honours the privacy toggle. */
@@ -81,47 +82,24 @@ export function Home() {
   const name = localStorage.getItem('kosh.name')
   const [adding, setAdding] = useState(false)
   const catName = (id: string) => cats.get(id)?.name ?? id
-
-  return <Page title={`${greeting()}${name ? ', ' + name : ''}`} actions={<>
-    <button onClick={toggle} aria-pressed={hide} title={hide ? 'Show amounts' : 'Hide amounts'}>{hide ? '🙈 Amounts hidden' : '👁 Hide amounts'}</button>
-    <button className="primary" onClick={() => setAdding(true)}>+ Add transaction</button></>}>
-    <p className="muted sub">{new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Asia/Kolkata' })}</p>
-    <PeriodBar p={p} set={setP} custom={custom} range={range} note={s.archivedMonths > 0 && ` · includes ${s.archivedMonths} archived month(s), totals only`} />
-
-    <a className="hero" href="#/accounts">
+  const [layout, setLayout] = useHomeLayout(); const [arranging, setArranging] = useState(false)
+  const widget = (id: string): ReactNode => {
+    switch (id) {
+      case 'liquidity': return <><a className="hero" href="#/accounts">
       <span>Available money</span><b>{amt(liq.available)}</b>
       <small>Banks {amt(liq.bank)} · Cash {amt(liq.cash)}{liq.wallet ? ` · Wallets ${amt(liq.wallet)}` : ''}</small>
       {liq.cardOutstanding !== 0 && <small>Credit cards owed {amt(liq.cardOutstanding)} (shown separately, not subtracted)</small>}
-    </a>
-    {review > 0 && <a className="banner warnbox" href="#/review">{review} transaction{review === 1 ? '' : 's'} waiting for your review →</a>}
-
-    <div className="stats">
+    </a></>
+      case 'kpis': return <><div className="stats">
       <Kpi label="Income" value={amt(s.income)} tone="pos" change={A.changePercent(sc.income, sp.income)} href="#/insights" />
       <Kpi label="Expenses" value={amt(s.netExpense)} tone="neg" change={A.changePercent(sc.netExpense, sp.netExpense)} goodWhenUp={false} href="#/insights"
         sub={s.refunds > 0 ? `after ${amt(s.refunds)} refunds` : undefined} />
       <Kpi label="Net savings" value={amt(s.netSavings)} href="#/insights"
         sub={s.savingsRate === null ? 'No income in this period' : `${s.savingsRate}% savings rate${sp.savingsRate !== null && sc.savingsRate !== null ? ` · ${pts(sc.savingsRate - sp.savingsRate)}` : ''}`} />
       <Kpi label="Invested & premiums" value={amt(s.invested)} tone="inv" sub="Not counted as spending" href="#/policies" />
-    </div>
-
-    <div className="cols">
-      <div>
-        <Card title="Where the money went" actions={<a href="#/insights">Insights →</a>}>{top.length ? top.slice(0, 8).map(([c, v]) =>
-          <a key={c} className="catrow plain" href="#/insights"><span>{catName(c)}</span><Bar pct={v * 100 / maxTop} ok /><b>{hide ? HIDDEN : compact(v)}</b></a>) : <Empty>No spending in this period.</Empty>}
-          {top.length > 0 && <p className="muted">Before refunds.</p>}</Card>
-        <Card title="Income vs expenses · last 6 months">
-          <div className="pairs" role="img" aria-label={trend.map(t => `${t.m}: income ${money(t.inc, { paise: false })}, expenses ${money(t.exp, { paise: false })}`).join('; ')}>
-            {trend.map(t => { const mx = Math.max(1, ...trend.map(x => Math.max(x.inc, x.exp))); return <div key={t.m} className="pair" title={`${t.m}: in ${money(t.inc, { paise: false })} · out ${money(t.exp, { paise: false })}`}>
-              <div className="pbars"><i className="in" style={{ height: t.inc * 100 / mx + '%' }} /><i className="out" style={{ height: t.exp * 100 / mx + '%' }} /></div>
-              <small>{new Date(t.m + '-01T00:00:00Z').toLocaleDateString('en-IN', { month: 'short', timeZone: 'UTC' })}</small></div> })}
-          </div>
-          <p className="muted legend"><i className="dot in" /> Income <i className="dot out" /> Expenses</p>
-        </Card>
-        <Card title="Recent" actions={<a href="#/txns">All activity →</a>}><TxnTable list={recent} /></Card>
-      </div>
-      <div>
-        <HealthSummary h={health(db, T, s.savingsRate, A.behaviour(T, C, range, today).volatility, today)} />
-        <Card title={`Budgets · ${new Date(ym + '-01T00:00:00Z').toLocaleDateString('en-IN', { month: 'long', timeZone: 'UTC' })}`} actions={<a href="#/budgets">Budgets →</a>}>
+    </div></>
+      case 'health': return <><HealthSummary h={health(db, T, s.savingsRate, A.behaviour(T, C, range, today).volatility, today)} /></>
+      case 'budgets': return <><Card title={`Budgets · ${new Date(ym + '-01T00:00:00Z').toLocaleDateString('en-IN', { month: 'long', timeZone: 'UTC' })}`} actions={<a href="#/budgets">Budgets →</a>}>
           {!bRows.length ? <Empty>No budgets yet. <a href="#/budgets">Set a monthly limit</a> for any category.</Empty> : <>
             <div className="kv"><b>{amt(bs.spent)} of {amt(bs.available)}</b><span className="muted">{bs.utilisation ?? 0}% used</span></div>
             <Bar pct={bs.utilisation ?? 0} />
@@ -131,29 +109,57 @@ export function Home() {
             {bs.over.length > 0 && <p className="err small">Over: {bs.over.map(catName).join(', ')}</p>}
             {bs.approaching.length > 0 && <p className="warntext small">Nearly used up (80%+): {bs.approaching.map(catName).join(', ')}</p>}
           </>}
-        </Card>
-        <Card title="Coming up · next 14 days" actions={<a href="#/recurring">Recurring →</a>}>
+        </Card></>
+      case 'upcoming': return <><Card title="Coming up · next 14 days" actions={<a href="#/recurring">Recurring →</a>}>
           {!due.length ? <Empty>Nothing due. Add rent, bills and subscriptions under Recurring & due.</Empty> : <>
             {due.slice(0, 5).map(d => <a key={d.key} className="metric plain" href={d.href}><div><span>{d.name}</span><small className={'muted' + (d.due < today ? ' err' : '')}>{dueLabel(d.due, today)}</small></div><b>{d.income ? '+' : ''}{amt(d.amountPaise)}</b></a>)}
             {due.length > 5 && <p className="muted">+{due.length - 5} more</p>}
             <p className="muted">Total going out: {amt(due.filter(d => !d.income).reduce((a, d) => a + d.amountPaise, 0))}</p></>}
-        </Card>
-        {finds.length > 0 && <Card title="Worth knowing">
+        </Card></>
+      case 'findings': return finds.length > 0 && <Card title="Worth knowing">
           {finds.map((f, i) => <p key={i} className="finding">{f.kind === 'CATEGORY_UP' ? `${catName(f.categoryId)} spending is up ${f.pct}%: ${amt(f.prev)} → ${amt(f.cur)}, compared with the same days of the previous period.`
             : f.kind === 'SAVINGS_RATE' ? (f.cur > f.prev ? `Your savings rate improved from ${f.prev}% to ${f.cur}%.` : `Your savings rate fell from ${f.prev}% to ${f.cur}%.`)
             : `Small purchases under ₹200 add up to ${amt(f.cur)}, ${f.pct}% more than before (${amt(f.prev)}).`}</p>)}
           <p className="muted">Calculated in this browser from saved transactions ({rangeLabel(range)}). Items waiting for review are not counted.</p>
-        </Card>}
-        {goals.length > 0 && <Card title="Goals" actions={<a href="#/goals">Goals →</a>}>{goals.slice(0, 3).map(g => {
+        </Card>
+      case 'categories': return <><Card title="Where the money went" actions={<a href="#/insights">Insights →</a>}>{top.length ? top.slice(0, 8).map(([c, v]) =>
+          <a key={c} className="catrow plain" href="#/insights"><span>{catName(c)}</span><Bar pct={v * 100 / maxTop} ok /><b>{hide ? HIDDEN : compact(v)}</b></a>) : <Empty>No spending in this period.</Empty>}
+          {top.length > 0 && <p className="muted">Before refunds.</p>}</Card></>
+      case 'trend': return <><Card title="Income vs expenses · last 6 months">
+          <div className="pairs" role="img" aria-label={trend.map(t => `${t.m}: income ${money(t.inc, { paise: false })}, expenses ${money(t.exp, { paise: false })}`).join('; ')}>
+            {trend.map(t => { const mx = Math.max(1, ...trend.map(x => Math.max(x.inc, x.exp))); return <div key={t.m} className="pair" title={`${t.m}: in ${money(t.inc, { paise: false })} · out ${money(t.exp, { paise: false })}`}>
+              <div className="pbars"><i className="in" style={{ height: t.inc * 100 / mx + '%' }} /><i className="out" style={{ height: t.exp * 100 / mx + '%' }} /></div>
+              <small>{new Date(t.m + '-01T00:00:00Z').toLocaleDateString('en-IN', { month: 'short', timeZone: 'UTC' })}</small></div> })}
+          </div>
+          <p className="muted legend"><i className="dot in" /> Income <i className="dot out" /> Expenses</p>
+        </Card></>
+      case 'recent': return <><Card title="Recent" actions={<a href="#/txns">All activity →</a>}><TxnTable list={recent} /></Card></>
+      case 'goals': return goals.length > 0 && <Card title="Goals" actions={<a href="#/goals">Goals →</a>}>{goals.slice(0, 3).map(g => {
           const saved = contrib.filter(c => c.goalId === g.uid).reduce((a, c) => a + c.amountPaise, 0); const pct = A.percent(saved, g.targetPaise) ?? 0
-          return <div key={g.uid} className="goalrow"><div className="kv"><span>{g.name}</span><small>{amt(saved)} of {amt(g.targetPaise)} · {pct}%</small></div><Bar pct={pct} ok /></div> })}</Card>}
-        {openLoans.length > 0 && <Card title="Lent & borrowed" actions={<a href="#/loans">Loans →</a>}>
+          return <div key={g.uid} className="goalrow"><div className="kv"><span>{g.name}</span><small>{amt(saved)} of {amt(g.targetPaise)} · {pct}%</small></div><Bar pct={pct} ok /></div> })}</Card>
+      case 'loans': return openLoans.length > 0 && <Card title="Lent & borrowed" actions={<a href="#/loans">Loans →</a>}>
           {owedToMe > 0 && <Metric label={`Owed to you (${openLoans.filter(l => l.kind === 'LENT' && l.pending > 0).length})`} value={amt(owedToMe)} />}
           {iOwe > 0 && <Metric label={`You owe (${openLoans.filter(l => l.kind === 'BORROWED' && l.pending > 0).length})`} value={amt(iOwe)} />}
           <p className="muted">Not counted in available money.</p>
-        </Card>}
-      </div>
-    </div>
+        </Card>
+      default: return null
+    }
+  }
+
+  return <Page title={`${greeting()}${name ? ', ' + name : ''}`} actions={<>
+    <button onClick={toggle} aria-pressed={hide} title={hide ? 'Show amounts' : 'Hide amounts'}>{hide ? '🙈 Amounts hidden' : '👁 Hide amounts'}</button>
+    <button className="primary" onClick={() => setAdding(true)}>+ Add transaction</button></>}>
+    <p className="muted sub">{new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Asia/Kolkata' })}</p>
+    <PeriodBar p={p} set={setP} custom={custom} range={range} note={s.archivedMonths > 0 && ` · includes ${s.archivedMonths} archived month(s), totals only`} />
+
+    {review > 0 && <a className="banner warnbox" href="#/review">{review} transaction{review === 1 ? '' : 's'} waiting for your review →</a>}
+
+    <div className="widgets">{layout.filter(w => w.visible).map(w => {
+      const el = widget(w.id)
+      return el ? <div key={w.id} className={'widget' + (w.id === 'liquidity' || w.id === 'kpis' ? ' wide' : '')}>{el}</div> : null
+    })}</div>
+    <p className="center"><button className="link" onClick={() => setArranging(true)}>Arrange Home</button></p>
+    {arranging && <ArrangeHome layout={layout} set={setLayout} onClose={() => setArranging(false)} />}
     {adding && <TxnEditor onClose={() => setAdding(false)} />}
   </Page>
 }
@@ -212,6 +218,7 @@ export function Insights() {
           {b.volatility !== null && <Metric label="Day-to-day variation" value={b.volatility + '%'} sub="How uneven daily spending is (lower = steadier)" />}
           {dailyBars.length > 1 && <><Bars data={dailyBars} fmt={fmtBar} /><p className="muted">{step > 1 ? `Spending per ${step} days` : 'Spending per day'} · hover a bar for the exact amount</p></>}
         </>}</Card>
+        <SpendHeatmap T={T} initialMonth={(today < range.end ? today : range.end).slice(0, 7)} today={today} />
         {b.count > 0 && <Card title="When you spend">
           <Metric label="Weekdays" value={amt(b.weekday.total)} sub={`${b.weekday.count} payments · ${A.percent(b.weekday.total, total)}%`} />
           <Metric label="Weekends" value={amt(b.weekend.total)} sub={`${b.weekend.count} payments · ${A.percent(b.weekend.total, total)}%`} />

@@ -555,8 +555,9 @@ fun GoalsScreen(main: MainViewModel, onBack: () -> Unit) {
                         fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 val contribs by remember(g.id) { main.repo.db.goals().observeContributions(g.id) }.collectAsState(initial = emptyList())
-                GoalProjection(com.prash.kosh.engine.Analytics.goalReport(g.targetPaise,
-                    contribs.map { com.prash.kosh.engine.Analytics.Contribution(it.amountPaise, it.dateMillis) }, target, today))
+                val contributions = contribs.map { com.prash.kosh.engine.Analytics.Contribution(it.amountPaise, it.dateMillis) }
+                GoalProjection(com.prash.kosh.engine.Analytics.goalReport(g.targetPaise, contributions, target, today))
+                GoalSimulator(g.targetPaise, contributions, target, today)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
                     OutlinedButton(onClick = { adding = g }) { Text("Add or take out money") }
                 }

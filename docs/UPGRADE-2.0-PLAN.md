@@ -1,6 +1,6 @@
 # Kosh 2.0 — audit and implementation plan
 
-**Status (10 Dec 2026):** releases **1.2.0** (phases 2–4), **1.3.0** (phase 5, Room v5) and **1.4.0** (phases 6–7: agents, orchestrator, reports) built and tested. Next: 1.5.0 (phases 8–9). See HANDOVER §2.
+**Status (10 Dec 2026; superseded):** these releases were merged into GitHub's 2.0.0 as **2.1.0** (1.2–1.4) and **2.2.0** (1.5.0) — see HANDOVER §2. Original note: all four releases built and tested — **1.2.0** (phases 2–4), **1.3.0** (phase 5, Room v5), **1.4.0** (phases 6–7: agents, orchestrator, reports) and **1.5.0** (phases 8–9: spending calendar, goal simulator, reorderable/hideable Home widgets, final regression: phone 131 tests (129 pass, 2 skipped by design), web 32 (31 pass, 1 skipped by design), parity and phone↔web sync round trip green). The upgrade plan is complete; nothing is committed or pushed yet. See HANDOVER §2.
 
 Phase 1 of the *Personal Financial Intelligence UX & Product Upgrade Specification* (10 Dec 2026). No code has been changed for the upgrade yet. Baseline: `main` with phone **1.1.0** (`teach-messages` merged locally) and the latest web build (loans, debit cards, future-month budgets). Baseline tests: Android 119 passed + 2 skipped by design; web 16 passed.
 

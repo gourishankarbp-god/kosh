@@ -14,6 +14,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -82,6 +83,11 @@ class ScreenshotTour {
     private fun tapContains(t: String) {
         compose.waitUntil(8_000) { compose.onAllNodesWithText(t, substring = true).fetchSemanticsNodes().isNotEmpty() }
         compose.onAllNodesWithText(t, substring = true).onFirst().performClick(); settle()
+    }
+    private fun scrollTo(t: String) {
+        settle()
+        // The screen's list (a lazy list supports scroll-to-index; the period chip row does not).
+        compose.onAllNodes(androidx.compose.ui.test.hasScrollToIndexAction()).onFirst().performScrollToNode(androidx.compose.ui.test.hasText(t)); settle()
     }
     private fun scrollTap(t: String) {
         settle()
@@ -214,6 +220,7 @@ class ScreenshotTour {
         tapContains("To review"); waitText("Keep both"); shot("05-review")
         tap("Insights"); waitText("Net savings"); shot("22-insights-month")
         compose.onAllNodesWithText("This FY").onFirst().performScrollTo().performClick(); settle(); waitText("Savings rate"); shot("23-insights-year")
+        scrollTo("Spending calendar"); waitText("Tap a day to see what you spent."); shot("35-spending-calendar")
         tap("Accounts"); waitText("In banks"); shot("29-accounts")
         tap("AI"); waitText("Kosh Intelligence"); shot("33-assistant")
         tap("Home"); compose.onNodeWithContentDescription("More: plan, rules and settings").performClick(); settle()
@@ -260,7 +267,10 @@ class ScreenshotTour {
         show { com.prash.kosh.ui.screens.BudgetsScreen(main, noop) }; waitText("This month"); shot("43-sub-budgets")
         show { com.prash.kosh.ui.screens.EditTransactionScreen(main, null) {} }; waitText("Add transaction"); tap("Transfer"); waitText("Pay back"); tap("Pay back"); shot("44-transfer-payback")
         show { com.prash.kosh.ui.screens.GoalsScreen(main, noop) }; waitText("Emergency fund"); shot("21-goals")
+        scrollTap("What if I save a different amount?"); waitText("A what-if only: nothing is saved and no money moves."); shot("36-goal-simulator")
         direct = null; settle(); waitText("Available money"); shot("24-home-greeting")
+        scrollTo("Arrange Home"); tap("Arrange Home"); waitText("Reset"); tap("Done") // dialogs are separate windows, not in decorView screenshots
+        compose.onAllNodes(androidx.compose.ui.test.hasScrollToIndexAction()).onFirst().performScrollToIndex(0); settle()
         compose.onNodeWithContentDescription("More: plan, rules and settings").performClick(); settle()
         // Switch to dark from the Appearance page and revisit the main tabs.
         scrollTap("Appearance & name"); waitText("Follow phone"); tap("Dark"); shot("25-appearance-dark"); back(); systemBack()

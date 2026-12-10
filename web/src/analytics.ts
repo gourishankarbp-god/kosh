@@ -538,6 +538,58 @@ export function goalReport(targetPaise: number, contributions: { amountPaise: nu
   return { saved, remaining, pct, requiredMonthly, monthlyPace: pace, projectedDate, onTrack: targetDate && projectedDate ? projectedDate <= targetDate : null }
 }
 
+// ------------------------------------------------------------------ goal simulator (1.5.0, spec phase 8)
+export type GoalSimulation = { monthlyPaise: number; remaining: number; months: number | null; projectedDate: string | null; onTrack: boolean | null; monthsVsTarget: number | null }
+/** What-if for one goal: saving `monthlyPaise` every month from today. monthsVsTarget > 0 = that many months late, < 0 = early. */
+export function goalSimulation(targetPaise: number, contributions: { amountPaise: number; dateMillis: number }[], targetDate: string | null, today: string, monthlyPaise: number): GoalSimulation {
+  const remaining = goalReport(targetPaise, contributions, targetDate, today).remaining
+  const months = remaining === 0 ? 0 : monthlyPaise > 0 ? Math.floor((remaining + monthlyPaise - 1) / monthlyPaise) : null
+  const projectedDate = months === null ? null : addMonthsKeep(today, months)
+  const monthsVsTarget = targetDate && projectedDate ? (+projectedDate.slice(0, 4) - +targetDate.slice(0, 4)) * 12 + (+projectedDate.slice(5, 7) - +targetDate.slice(5, 7)) : null
+  return { monthlyPaise: Math.max(0, monthlyPaise), remaining, months, projectedDate, onTrack: targetDate && projectedDate ? projectedDate <= targetDate : null, monthsVsTarget }
+}
+/** Slider scale for the simulator: max = the largest of 2× required, 2× recent pace and remaining ÷ 6, rounded up to ₹1,000 and
+ *  never above the remaining amount rounded up to ₹1,000; step ₹500 up to ₹50,000, ₹1,000 up to ₹2 lakh, else ₹5,000. Start = pace, else required. */
+export function goalSimulatorScale(g: GoalReport): { max: number; step: number; start: number } {
+  if (g.remaining === 0) return { max: 0, step: 50_000, start: 0 }
+  const up = (v: number, to: number) => Math.floor((v + to - 1) / to) * to
+  const want = Math.max(2 * (g.requiredMonthly ?? 0), 2 * g.monthlyPace, Math.floor((g.remaining + 5) / 6), 100_000)
+  const max = Math.min(up(want, 100_000), up(g.remaining, 100_000))
+  const step = max <= 5_000_000 ? 50_000 : max <= 20_000_000 ? 100_000 : 500_000
+  const start = Math.min(max, Math.max(step, up(g.monthlyPace > 0 ? g.monthlyPace : g.requiredMonthly ?? Math.floor(max / 2), step)))
+  return { max, step, start }
+}
+
+// ------------------------------------------------------------------ spending heatmap (1.5.0, spec phase 8)
+/** One calendar day: gross POSTED expense (as dailySpend), how many expenses, intensity 0–4, and whether it is after today. */
+export type HeatDay = { date: string; amountPaise: number; count: number; level: number; future: boolean }
+/** leadingBlanks = empty cells before the first day in a Monday-first week grid. */
+export type Heatmap = { range: DateRange; leadingBlanks: number; days: HeatDay[]; total: number; max: number; spendDays: number }
+/**
+ * Calendar of daily spending for `r` (normally one month). Level 0 = nothing spent; otherwise 1–4 by rank among the
+ * days with spending (1 + 4 × days-spending-less ÷ spending-days, integer), so one large rent day does not flatten the rest.
+ */
+export function spendHeatmap(txns: ATxn[], r: DateRange, today: string): Heatmap {
+  const amt = new Map<string, number>(), cnt = new Map<string, number>()
+  for (const t of txns) if (t.status === 'POSTED' && t.type === 'EXPENSE' && inRange(t.dateMillis, r)) {
+    const d = istDay(t.dateMillis); amt.set(d, (amt.get(d) ?? 0) + t.amountPaise); cnt.set(d, (cnt.get(d) ?? 0) + 1)
+  }
+  const spent = [...amt.values()].filter(v => v > 0)
+  const n = spent.length
+  const days: HeatDay[] = Array.from({ length: dayNum(r.end) - dayNum(r.start) + 1 }, (_, i) => {
+    const d = addDays(r.start, i); const a = amt.get(d) ?? 0
+    const level = a <= 0 ? 0 : Math.min(4, 1 + Math.floor(4 * spent.filter(v => v < a).length / n))
+    return { date: d, amountPaise: a, count: cnt.get(d) ?? 0, level, future: d > today }
+  })
+  const dow = (new Date(r.start + 'T00:00:00Z').getUTCDay() + 6) % 7
+  return { range: r, leadingBlanks: dow, days, total: spent.reduce((x, v) => x + v, 0), max: n ? Math.max(...spent) : 0, spendDays: n }
+}
+/** The POSTED expenses behind one heatmap day, largest first (then earliest, then id). */
+export function dayExpenses<T extends ATxn>(txns: T[], day: string): T[] {
+  return txns.filter(t => t.status === 'POSTED' && t.type === 'EXPENSE' && istDay(t.dateMillis) === day)
+    .sort((a, b) => b.amountPaise - a.amountPaise || a.dateMillis - b.dateMillis || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+}
+
 // ------------------------------------------------------------------ essential / discretionary (§3.2)
 /** Expense lines by the owner's classes; a subcategory inherits its parent's class; unclassified is reported, not guessed. */
 export function spendClasses(txns: ATxn[], cats: ACategory[], classes: Map<string, string>, r: DateRange) {

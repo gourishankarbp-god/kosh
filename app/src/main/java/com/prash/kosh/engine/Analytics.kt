@@ -487,6 +487,57 @@ object Analytics {
         return GoalReport(saved, remaining, pct, requiredMonthly, pace, projected, if (targetDate != null && projected != null) !projected.isAfter(targetDate) else null)
     }
 
+    // ------------------------------------------------------------------ goal simulator (1.5.0, spec phase 8)
+    /** What-if for one goal: saving [monthly] every month from today. monthsVsTarget > 0 = that many months late, < 0 = early. */
+    data class GoalSimulation(val monthlyPaise: Long, val remaining: Long, val months: Int?, val projectedDate: LocalDate?, val onTrack: Boolean?, val monthsVsTarget: Int?)
+    fun goalSimulation(targetPaise: Long, contributions: List<Contribution>, targetDate: LocalDate?, today: LocalDate, monthlyPaise: Long): GoalSimulation {
+        val remaining = goalReport(targetPaise, contributions, targetDate, today).remaining
+        val months: Int? = when { remaining == 0L -> 0; monthlyPaise > 0 -> ((remaining + monthlyPaise - 1) / monthlyPaise).toInt(); else -> null }
+        val projected = months?.let { addMonthsKeep(today, it.toLong()) }
+        val vs = if (targetDate != null && projected != null) (projected.year - targetDate.year) * 12 + (projected.monthValue - targetDate.monthValue) else null
+        return GoalSimulation(maxOf(0L, monthlyPaise), remaining, months, projected, if (targetDate != null && projected != null) !projected.isAfter(targetDate) else null, vs)
+    }
+    /** Slider scale for the simulator: max = the largest of 2× required, 2× recent pace and remaining ÷ 6, rounded up to ₹1,000 and
+     *  never above the remaining amount rounded up to ₹1,000; step ₹500 up to ₹50,000, ₹1,000 up to ₹2 lakh, else ₹5,000. Start = pace, else required. */
+    data class SimulatorScale(val max: Long, val step: Long, val start: Long)
+    fun goalSimulatorScale(g: GoalReport): SimulatorScale {
+        if (g.remaining == 0L) return SimulatorScale(0, 50_000, 0)
+        fun up(v: Long, to: Long) = (v + to - 1) / to * to
+        val want = maxOf(2 * (g.requiredMonthly ?: 0L), 2 * g.monthlyPace, (g.remaining + 5) / 6, 100_000L)
+        val max = minOf(up(want, 100_000), up(g.remaining, 100_000))
+        val step = when { max <= 5_000_000 -> 50_000L; max <= 20_000_000 -> 100_000L; else -> 500_000L }
+        val start = up(if (g.monthlyPace > 0) g.monthlyPace else g.requiredMonthly ?: (max / 2), step).coerceIn(step, max)
+        return SimulatorScale(max, step, start)
+    }
+
+    // ------------------------------------------------------------------ spending heatmap (1.5.0, spec phase 8)
+    /** One calendar day: gross POSTED expense (as [dailySpend]), how many expenses, intensity 0–4, and whether it is after today. */
+    data class HeatDay(val date: LocalDate, val amountPaise: Long, val count: Int, val level: Int, val future: Boolean)
+    /** leadingBlanks = empty cells before the first day in a Monday-first week grid. */
+    data class Heatmap(val range: DateRange, val leadingBlanks: Int, val days: List<HeatDay>, val total: Long, val max: Long, val spendDays: Int)
+    /**
+     * Calendar of daily spending for [r] (normally one month). Level 0 = nothing spent; otherwise 1–4 by rank among the
+     * days with spending (1 + 4 × days-spending-less ÷ spending-days, integer), so one large rent day does not flatten the rest.
+     */
+    fun spendHeatmap(txns: List<Txn>, r: DateRange, today: LocalDate): Heatmap {
+        val amt = HashMap<LocalDate, Long>(); val cnt = HashMap<LocalDate, Int>()
+        for (t in txns) if (t.status == "POSTED" && t.type == "EXPENSE" && inRange(t.dateMillis, r)) {
+            val d = istDay(t.dateMillis); amt[d] = (amt[d] ?: 0) + t.amountPaise; cnt[d] = (cnt[d] ?: 0) + 1
+        }
+        val spent = amt.values.filter { it > 0 }
+        val n = spent.size
+        val days = (0 until daysBetweenInclusive(r.start, r.end)).map { i ->
+            val d = r.start.plusDays(i.toLong()); val a = amt[d] ?: 0L
+            val level = if (a <= 0) 0 else minOf(4, 1 + 4 * spent.count { it < a } / n)
+            HeatDay(d, a, cnt[d] ?: 0, level, d.isAfter(today))
+        }
+        return Heatmap(r, r.start.dayOfWeek.value - 1, days, spent.sum(), spent.maxOrNull() ?: 0L, n)
+    }
+    /** The POSTED expenses behind one heatmap day, largest first (then earliest, then id). */
+    fun dayExpenses(txns: List<Txn>, day: LocalDate): List<Txn> =
+        txns.filter { it.status == "POSTED" && it.type == "EXPENSE" && istDay(it.dateMillis) == day }
+            .sortedWith(compareByDescending<Txn> { it.amountPaise }.thenBy { it.dateMillis }.thenBy { it.id })
+
     // ------------------------------------------------------------------ essential / discretionary (§3.2)
     data class SpendClasses(val essential: Long, val discretionary: Long, val unclassified: Long)
     fun spendClasses(txns: List<Txn>, cats: List<Category>, classes: Map<String, String>, r: DateRange): SpendClasses {

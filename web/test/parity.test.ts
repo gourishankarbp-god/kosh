@@ -23,6 +23,12 @@ function agentInput(): G.AgentInput {
   }
 }
 
+const goalContribs = (g: any) => g.contributions.map((c: any) => ({ amountPaise: c.amountPaise, dateMillis: Date.parse(c.at + ':00Z') - IST }))
+const monthRange = (m: string): A.DateRange => {
+  const [y, mo] = m.split('-').map(Number)
+  return { start: `${m}-01`, end: `${m}-${String(new Date(Date.UTC(y, mo, 0)).getUTCDate()).padStart(2, '0')}` }
+}
+
 export function compute() {
   const r: A.DateRange = ds.range; const today: string = ds.today
   return {
@@ -62,6 +68,12 @@ export function compute() {
     agents: G.runAgents(agentInput()),
     reports: ds.reportKinds.map((k: G.ReportKind) => G.buildReport([...txns, ...subs], cats, G.reportRange(k, today), today, ds.archives, ds.rules, ds.avgMonthlyIncome)),
     findingsKey: G.findingsKey(r, G.runAgents(agentInput())),
+    // ---- 1.5.0
+    goalSimulations: ds.goalSimulations.map(([i, m]: number[]) => { const g = ds.goals[i]
+      return A.goalSimulation(g.targetPaise, goalContribs(g), g.targetDate, today, m) }),
+    simulatorScales: ds.goals.map((g: any) => A.goalSimulatorScale(A.goalReport(g.targetPaise, goalContribs(g), g.targetDate, today))),
+    heatmaps: ds.heatmapMonths.map((m: string) => A.spendHeatmap(txns, monthRange(m), today)),
+    heatmapDays: ds.heatmapDays.map((d: string) => A.dayExpenses(txns, d).map(t => t.id)),
   }
 }
 
@@ -201,5 +213,32 @@ describe('parity fixture', () => {
     expect(out.health[0].score).toBe(70); expect(out.health[1].score).toBeNull()
     expect(out.health[0].components.map((c: any) => c.score)).toEqual([100, 75, 22, 89, 65, 53])
     expect(out.occurrences).toEqual(['2026-02-28', '2026-07-31', '2027-03-09', '2026-12-15', null, '2025-02-28'])
+  })
+
+  it('1.5.0: goal simulator and spending heatmap', () => {
+    // Europe trip: ₹65,000 left, target June 2027, today 20 Nov 2026.
+    expect(out.goalSimulations).toEqual([
+      { monthlyPaise: 500_000, remaining: 6_500_000, months: 13, projectedDate: '2027-12-20', onTrack: false, monthsVsTarget: 6 }, // 65,000 ÷ 5,000 = 13
+      { monthlyPaise: 1_100_000, remaining: 6_500_000, months: 6, projectedDate: '2027-05-20', onTrack: true, monthsVsTarget: -1 }, // 5.9 → 6 months
+      { monthlyPaise: 0, remaining: 6_500_000, months: null, projectedDate: null, onTrack: null, monthsVsTarget: null },
+      { monthlyPaise: 100_000, remaining: 0, months: 0, projectedDate: '2026-11-20', onTrack: null, monthsVsTarget: null }, // Laptop already reached
+      { monthlyPaise: 6_500_000, remaining: 6_500_000, months: 1, projectedDate: '2026-12-20', onTrack: true, monthsVsTarget: -6 },
+    ])
+    // max(2 × 9,285.71, 2 × 5,000, 65,000 ÷ 6) = ₹18,571.42 → ₹19,000; starts at the recent pace ₹5,000.
+    expect(out.simulatorScales).toEqual([{ max: 1_900_000, step: 50_000, start: 500_000 }, { max: 0, step: 50_000, start: 0 }])
+    const [nov, oct, dec] = out.heatmaps
+    expect(nov.leadingBlanks).toBe(6) // 1 Nov 2026 is a Sunday
+    expect(nov.days).toHaveLength(30)
+    expect(nov.total).toBe(3_262_900) // same as the period's gross expense
+    expect(nov.spendDays).toBe(9); expect(nov.max).toBe(2_500_000)
+    const lv = Object.fromEntries(nov.days.filter((d: A.HeatDay) => d.level > 0).map((d: A.HeatDay) => [d.date.slice(8), d.level]))
+    // Ranked among 9 spending days: 3,000 / 15,000 / 18,000 → 1; 45,000 / 62,000 → 2; 79,900 / 2,40,000 → 3; 3,00,000 / 25,00,000 → 4.
+    expect(lv).toEqual({ '11': 1, '10': 1, '19': 1, '07': 2, '08': 2, '03': 3, '14': 3, '12': 4, '02': 4 })
+    expect(nov.days.filter((d: A.HeatDay) => d.future)).toHaveLength(10) // 21–30 Nov
+    expect(nov.days[12]).toEqual({ date: '2026-11-13', amountPaise: 0, count: 0, level: 0, future: false }) // only Review/rejected items that day
+    expect(oct.leadingBlanks).toBe(3); expect(oct.total).toBe(2_894_900); expect(oct.spendDays).toBe(7)
+    expect(oct.days[30]).toMatchObject({ date: '2026-10-31', amountPaise: 25_000 }) // 23:59 IST stays in October
+    expect(dec.leadingBlanks).toBe(1); expect(dec.days[0]).toMatchObject({ amountPaise: 12_345, level: 1, future: true }) // 00:00 IST is 1 Dec
+    expect(out.heatmapDays).toEqual([['n02'], ['n04'], [], []])
   })
 })

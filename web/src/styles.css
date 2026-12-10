@@ -228,3 +228,16 @@ main { min-width: 0 } .page-head { flex-wrap: wrap } .hero small { overflow-wrap
 :root[data-theme=dark] .sev3 { background: #4a2328; color: #ffb3b9 } :root[data-theme=dark] .sev2 { background: #4a3a12; color: #ffdda0 }
 @media (prefers-color-scheme: dark) { :root:not([data-theme=light]) .sev3 { background: #4a2328; color: #ffb3b9 } :root:not([data-theme=light]) .sev2 { background: #4a3a12; color: #ffdda0 } }
 pre.report { font: 14px/1.55 system-ui, sans-serif; background: var(--chip); border-radius: 12px; padding: 14px; white-space: pre-wrap }
+/* 1.5.0: Home widgets, spending calendar, goal simulator */
+.widgets { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 360px), 1fr)); gap: 0 14px; align-items: start }
+.widgets .wide { grid-column: 1 / -1 } .widgets .card { margin: 12px 0 0 } .widgets .stats { margin: 12px 0 0 } .widgets .hero { margin-top: 12px }
+.center { text-align: center }
+.heat { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; max-width: 420px; text-align: center }
+.heat .hd { aspect-ratio: 1; padding: 0; border-radius: 6px; font-size: 12px; border: 1px solid transparent; background: var(--chip) }
+.heat .hd.l1, .hk.l1 { background: color-mix(in srgb, var(--brand) 25%, var(--card)) } .heat .hd.l2, .hk.l2 { background: color-mix(in srgb, var(--brand) 45%, var(--card)) }
+.heat .hd.l3, .hk.l3 { background: color-mix(in srgb, var(--brand) 70%, var(--card)); color: var(--brand-ink) } .heat .hd.l4, .hk.l4 { background: var(--brand); color: var(--brand-ink) }
+.heat .hd.future { background: transparent; border-color: var(--line); color: var(--muted); cursor: default } .heat .hd.sel { outline: 2px solid var(--ink); outline-offset: 1px }
+.hk { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin: 0 2px; vertical-align: middle } .hk.l0 { background: var(--chip) }
+.sim input[type=range] { width: 100%; accent-color: var(--brand) } .sim .row { display: flex; flex-wrap: wrap; gap: 6px }
+.arrange { list-style: none; padding: 0; margin: 8px 0 } .arrange li { display: flex; align-items: center; gap: 6px; padding: 6px 0; border-bottom: 1px solid var(--line) }
+.arrange li.off { color: var(--muted) } .arrange button { padding: 4px 10px }

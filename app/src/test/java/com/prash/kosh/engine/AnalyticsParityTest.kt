@@ -198,6 +198,20 @@ class AnalyticsParityTest {
             put("findingsKey", Agents.findingsKey(r, findings))
             put("occurrences", JsonArray(ds["occurrenceCases"]!!.jsonArray.map { e -> val a = e.jsonArray
                 dj(Analytics.nextOccurrence(LocalDate.parse(str(a[0])), str(a[1])!!, LocalDate.parse(str(a[2])))) }))
+            // ---- 1.5.0
+            val gs = ds["goals"]!!.jsonArray.map { it.jsonObject }
+            fun contribs(o: JsonObject) = o["contributions"]!!.jsonArray.map { c -> Analytics.Contribution(lng(c.jsonObject["amountPaise"])!!, millis(str(c.jsonObject["at"]))) }
+            put("goalSimulations", JsonArray(ds["goalSimulations"]!!.jsonArray.map { e -> val a = e.jsonArray; val o = gs[a[0].jsonPrimitive.long.toInt()]
+                val x = Analytics.goalSimulation(lng(o["targetPaise"])!!, contribs(o), date(o["targetDate"]), today, a[1].jsonPrimitive.long)
+                buildJsonObject { put("monthlyPaise", x.monthlyPaise); put("remaining", x.remaining); put("months", n(x.months)); put("projectedDate", dj(x.projectedDate))
+                    put("onTrack", x.onTrack?.let { JsonPrimitive(it) } ?: JsonNull); put("monthsVsTarget", n(x.monthsVsTarget)) } }))
+            put("simulatorScales", JsonArray(gs.map { o -> val sc = Analytics.goalSimulatorScale(Analytics.goalReport(lng(o["targetPaise"])!!, contribs(o), date(o["targetDate"]), today))
+                buildJsonObject { put("max", sc.max); put("step", sc.step); put("start", sc.start) } }))
+            put("heatmaps", JsonArray(ds["heatmapMonths"]!!.jsonArray.map { m -> val h = Analytics.spendHeatmap(txns, DateRange.month(java.time.YearMonth.parse(str(m))), today)
+                buildJsonObject { put("range", json(h.range)); put("leadingBlanks", h.leadingBlanks)
+                    put("days", JsonArray(h.days.map { x -> buildJsonObject { put("date", x.date.toString()); put("amountPaise", x.amountPaise); put("count", x.count); put("level", x.level); put("future", x.future) } }))
+                    put("total", h.total); put("max", h.max); put("spendDays", h.spendDays) } }))
+            put("heatmapDays", JsonArray(ds["heatmapDays"]!!.jsonArray.map { d -> JsonArray(Analytics.dayExpenses(txns, LocalDate.parse(str(d))).map { JsonPrimitive(it.id) }) }))
         }
     }
 
@@ -217,5 +231,20 @@ class AnalyticsParityTest {
         val g = Analytics.budgetSummary(budgets, r, today)
         assertEquals(7_918L, g.safeDaily); assertEquals(1_144_350L, g.projected)
         assertEquals(6_550_000L, Analytics.liquidity(accounts).available)
+        // 1.5.0 goal simulator: Europe trip has ₹65,000 left, target June 2027.
+        val europe = ds["goals"]!!.jsonArray[0].jsonObject
+        val contribs = europe["contributions"]!!.jsonArray.map { c -> Analytics.Contribution(lng(c.jsonObject["amountPaise"])!!, millis(str(c.jsonObject["at"]))) }
+        val sim = Analytics.goalSimulation(10_000_000, contribs, LocalDate.of(2027, 6, 30), today, 500_000)
+        assertEquals(13, sim.months); assertEquals(LocalDate.of(2027, 12, 20), sim.projectedDate); assertEquals(6, sim.monthsVsTarget); assertEquals(false, sim.onTrack)
+        val fast = Analytics.goalSimulation(10_000_000, contribs, LocalDate.of(2027, 6, 30), today, 1_100_000)
+        assertEquals(6, fast.months); assertEquals(-1, fast.monthsVsTarget); assertEquals(true, fast.onTrack)
+        assertEquals(null, Analytics.goalSimulation(10_000_000, contribs, LocalDate.of(2027, 6, 30), today, 0).months)
+        assertEquals(Analytics.SimulatorScale(1_900_000, 50_000, 500_000), Analytics.goalSimulatorScale(Analytics.goalReport(10_000_000, contribs, LocalDate.of(2027, 6, 30), today)))
+        // 1.5.0 heatmap: November 2026 starts on a Sunday; 9 spending days ranked into levels 1–4.
+        val h = Analytics.spendHeatmap(txns, r, today)
+        assertEquals(6, h.leadingBlanks); assertEquals(3_262_900L, h.total); assertEquals(9, h.spendDays)
+        assertEquals(mapOf(11 to 1, 10 to 1, 19 to 1, 7 to 2, 8 to 2, 3 to 3, 14 to 3, 12 to 4, 2 to 4), h.days.filter { it.level > 0 }.associate { it.date.dayOfMonth to it.level })
+        assertEquals(10, h.days.count { it.future })
+        assertEquals(listOf("n02"), Analytics.dayExpenses(txns, LocalDate.of(2026, 11, 2)).map { it.id })
     }
 }
