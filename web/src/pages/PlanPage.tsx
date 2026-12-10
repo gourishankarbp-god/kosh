@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useApp, useDb, go } from '../app'
+import { GoalProjection } from '../intel'
+import { goalReport } from '../analytics'
 import type { LocalDb, Row } from '../db'
 import { firstKeptMonth, istMonth } from '../db'
 import {
@@ -118,7 +120,8 @@ export function Goals() {
     <div className="cards">{goals.map(g => { const saved = contrib.filter(c => c.goalId === g.uid).reduce((s, c) => s + c.amountPaise, 0); const pct = Math.round(saved * 100 / Math.max(1, g.targetPaise))
       return <Card key={g.uid} title={g.name} actions={<><button className="link" onClick={() => setEdit(g)}>Edit</button><button onClick={() => { setAdd(g); setAmt('') }}>+ Add money</button></>}>
         <div className="kv"><span>{money(saved, { paise: false })} of {money(g.targetPaise, { paise: false })}</span><b>{pct}%</b></div><Bar pct={pct} />
-        {g.targetDate && <small className="muted">By {fmtDay(fromIstDate(g.targetDate))}</small>}</Card> })}</div>
+        {g.targetDate && <small className="muted">By {fmtDay(fromIstDate(g.targetDate))}</small>}
+        <GoalProjection g={goalReport(g.targetPaise, contrib.filter(c => c.goalId === g.uid).map(c => ({ amountPaise: c.amountPaise, dateMillis: c.dateMillis })), g.targetDate ?? null, istDate(Date.now()))} /></Card> })}</div>
     {edit && <Modal title="Goal" onClose={() => setEdit(null)}>
       <Field label="Name"><input value={edit.name ?? ''} onChange={e => setEdit({ ...edit, name: e.target.value })} /></Field>
       <Field label="Kind"><select value={edit.kind} onChange={e => setEdit({ ...edit, kind: e.target.value })}><option value="SAVINGS">Savings</option><option value="EMERGENCY">Emergency fund</option><option value="PURCHASE">Purchase</option></select></Field>

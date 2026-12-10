@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useApp, useDb, go } from '../app'
+import { IntelligencePanel, SummaryReport } from '../intelligence'
 import type { LocalDb, Row } from '../db'
 import { firstKeptMonth, istMonth } from '../db'
 import {
@@ -74,6 +75,7 @@ export function Reports() {
     <Card>{!rows.length ? <Empty>Nothing in this period.</Empty> : <table className="tbl"><thead><tr>{head.map((h, i) => <th key={h} className={money_cols.has(i) ? 'r' : ''}>{h}</th>)}</tr></thead>
       <tbody>{rows.map((r, j) => <tr key={j}>{r.map((v, i) => <td key={i} className={money_cols.has(i) ? 'r' : ''}>{money_cols.has(i) ? money(Number(v)) : v}</td>)}</tr>)}</tbody>
       {total.some(x => x != null) && <tfoot><tr>{total.map((v, i) => <td key={i} className={money_cols.has(i) ? 'r' : ''}>{i === 0 ? 'Total' : v != null ? money(v) : ''}</td>)}</tr></tfoot>}</table>}</Card>
+    <SummaryReport />
   </Page>
 }
 
@@ -93,6 +95,7 @@ export function Assistant() {
   return <Page title="AI assistant">
     <p className="muted">{ready ? `On-device model ready (${st.model}). ` : st.kind === 'Downloading' ? `Downloading the model… ${Math.round(st.progress * 100)}%. ` : 'No model downloaded — answers come from built-in rules. '}
       Everything runs in this browser; nothing is sent anywhere. <a href="#/settings">Model settings</a></p>
+    <IntelligencePanel />
     <Card title="Ask about your money">
       <div className="chat">{chat.map((m, i) => <div key={i} className={'bubble ' + (m.me ? 'me' : 'ai')}>{m.text}{!m.me && <small>{m.local ? 'Rules' : 'On-device model'}{m.tools?.length ? ' · looked up: ' + [...new Set(m.tools)].join(', ') : ''}</small>}</div>)}
         {busy === 'ask' && <div className="bubble ai">Thinking…</div>}</div>

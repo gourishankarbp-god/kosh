@@ -333,3 +333,42 @@ export function context(db: LocalDb): string {
   for (let k = 5; k >= 0; k--) { const ym = addMonths(thisMonth(), -k); const t = monthTotals(db, ym); if (t.count) lines.push(`${ym} | ${t.income / 100} | ${t.expense / 100} | ` + byTopCategory(db, ym).slice(0, 5).map(([c, v]) => `${cats.get(c)?.name ?? c} ${v / 100}`).join(', ')) }
   return lines.join('\n')
 }
+
+// ================================================================== 2.1: Kosh Intelligence briefing (on-device)
+/**
+ * Checks the on-device model's wording of Kosh's own findings before it is shown (same rules as the phone's Narrative.validate):
+ * every ₹ amount and percentage must already be in the facts, "fraud"-type words are refused, formatting is stripped.
+ */
+export function validateNarrative(out: string, facts: string): string | null {
+  const text = out.replace(/^#+\s*/gm, '').split('**').join('').replace(/^\s*[*-]\s+/gm, '• ').trim()
+  if (!text || text.length > 2000) return null
+  if (/\b(fraud|scam|stolen|irresponsible|wasteful)\b/i.test(text)) return null
+  const norm = (v: string) => { const s = v.replace(/,/g, ''); return s.includes('.') ? s.replace(/0+$/, '').replace(/\.$/, '') : s }
+  const nums = (re: RegExp, s: string) => new Set([...s.matchAll(re)].map(m => norm(m[1])))
+  const AMT = /₹\s?([\d,]+(?:\.\d{1,2})?)/g, PCT = /(\d+(?:\.\d+)?)\s?%/g
+  const known = new Set([...nums(AMT, facts), ...nums(PCT, facts), ...nums(/(\d[\d,]*)/g, facts)])
+  for (const n of nums(AMT, text)) if (!known.has(n)) return null
+  for (const n of nums(PCT, text)) if (!known.has(n)) return null
+  return text
+}
+export function cachedBriefing(key: string): { text: string; at: number } | null {
+  try { const v = localStorage.getItem('kosh.brief.' + key); return v ? JSON.parse(v) : null } catch { return null }
+}
+/**
+ * The on-device model rewrites Kosh's locally calculated findings; nothing leaves the browser. Validated and cached by the
+ * findings fingerprint (unchanged data → the model is not run again). Null when no model is running.
+ */
+export async function briefing(key: string, period: string, lines: string[], provider: LocalLlmProvider | null = readyLlm()): Promise<{ text: string; at: number } | null> {
+  const c = cachedBriefing(key); if (c) return c
+  if (!provider) return null
+  const facts = lines.map(l => '- ' + mask(l)).join('\n')
+  const out = await provider.generate('You are Kosh, a calm personal-finance assistant for one user in India. Amounts are Indian rupees.',
+    [{ role: 'user', content: `These findings were calculated by Kosh from my own saved transactions for ${period}:\n${facts}\n\n` +
+      'Rewrite them as a short briefing of at most 6 bullet points, most important first. Use only the figures given; do not invent numbers. ' +
+      'No judgemental words, never say fraud; end with at most one practical next step.' }], { maxTokens: 400 })
+  const text = validateNarrative(out, facts)
+  if (!text) throw new Error("The on-device model's wording did not match Kosh's figures, so it was not shown.")
+  const v = { text, at: Date.now() }
+  try { localStorage.setItem('kosh.brief.' + key, JSON.stringify(v)) } catch { /* private mode: no cache */ }
+  return v
+}

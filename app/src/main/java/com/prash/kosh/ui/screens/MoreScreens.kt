@@ -77,38 +77,55 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-fun ScreenHeader(title: String, onBack: () -> Unit) {
+fun ScreenHeader(title: String, onBack: (() -> Unit)?) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp, start = 4.dp)) {
-        IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+        // A main tab has no back arrow (onBack = null).
+        if (onBack != null) IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+        else androidx.compose.foundation.layout.Spacer(Modifier.padding(start = 8.dp))
         Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
     }
 }
 
 @Composable
-fun MoreScreen(onOpen: (String) -> Unit) {
-    val entries = listOf(
-        "sync" to ("Sync & archive" to "Google Drive sync with the web app; months older than a year"),
-        "assistant" to ("AI assistant" to "On-device AI: ask questions, spot unusual spending, monthly summary"),
-        "capture" to ("Capture & import" to "SMS, app alerts, screenshots, CSV statements"),
-        "accounts" to ("Accounts" to "Banks, cards, cash and balances"),
-        "cash" to ("Cash" to "Cash in hand, withdrawals and cash spending"),
-        "reports" to ("Reports" to "Monthly, yearly, category, merchant, cash, transfers, LIC & bonds"),
-        "tax" to ("Tax export" to "Financial-year CSV with 80C, 80D, HRA… for your CA"),
-        "loans" to ("Loans" to "Money lent and borrowed"),
-        "shared" to ("Shared bills" to "Trips and flatmates: who owes whom"),
-        "recognition" to ("Recognition & data" to "Confidence thresholds and how long SMS text is kept"),
-        "categories" to ("Categories" to "Rename, add subcategories, hide"),
-        "merchants" to ("Merchant rules" to "Which merchant goes in which category"),
-        "keywords" to ("Keyword rules" to "Fallback words used when the merchant is unknown"),
-        "taught" to ("Taught messages" to "Teach Kosh new message types such as salary or OPD reimbursement"),
-        "ignored" to ("Ignored messages" to "OTPs, promotions and other skipped messages"),
-        "backup" to ("Backup & restore" to "Encrypted copy to Google Drive or OneDrive"),
-        "security" to ("Privacy & security" to "App lock, privacy mode, hide in recents"),
-        "appearance" to ("Appearance & name" to "Theme and the name in your greeting"),
+fun MoreScreen(onBack: (() -> Unit)? = null, onOpen: (String) -> Unit) {
+    // Secondary menu (spec §4.1): everything that is not one of the five main tabs.
+    val sections = listOf(
+        "Plan" to listOf(
+            "plan" to ("Plan overview" to "Budgets, upcoming payments and goals at a glance"),
+            "budgets" to ("Budgets" to "Monthly limits per category, with carry-over"),
+            "upcoming" to ("Recurring & upcoming" to "Bills, subscriptions, premiums and instalments due"),
+            "goals" to ("Savings goals" to "Targets, progress and monthly amount needed"),
+            "investments" to ("LIC, insurance & bonds" to "Premiums and instalments paid, documents"),
+            "reports" to ("Reports" to "Monthly, yearly, category, merchant, cash, transfers, LIC & bonds"),
+            "cash" to ("Cash" to "Cash in hand, withdrawals and cash spending"),
+            "loans" to ("Loans" to "Money lent and borrowed"),
+            "shared" to ("Shared bills" to "Trips and flatmates: who owes whom"),
+            "tax" to ("Tax export" to "Financial-year CSV with 80C, 80D, HRA… for your CA"),
+        ),
+        "Capture & rules" to listOf(
+            "capture" to ("Capture & import" to "SMS, app alerts, screenshots, CSV statements"),
+            "recognition" to ("Recognition & data" to "Confidence thresholds and how long SMS text is kept"),
+            "categories" to ("Categories" to "Rename, add subcategories, hide"),
+            "merchants" to ("Merchant rules" to "Which merchant goes in which category"),
+            "keywords" to ("Keyword rules" to "Fallback words used when the merchant is unknown"),
+            "taught" to ("Taught messages" to "Teach Kosh new message types such as salary or OPD reimbursement"),
+            "ignored" to ("Ignored messages" to "OTPs, promotions and other skipped messages"),
+        ),
+        "Settings" to listOf(
+            "sync" to ("Sync & archive" to "Google Drive sync with the web app; months older than a year"),
+            "backup" to ("Backup & restore" to "Encrypted copy to Google Drive or OneDrive"),
+            "security" to ("Privacy & security" to "App lock, privacy mode, hide in recents"),
+            "appearance" to ("Appearance & name" to "Theme and the name in your greeting"),
+        ),
     )
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 16.dp)) {
-        item { Text("More", Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
-        items(entries) { (route, labels) ->
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 8.dp)) {
+        item { ScreenHeader("More", onBack) }
+        sections.forEach { (title, entries) ->
+        item(key = "s-$title") {
+            Text(title, Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp), style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+        }
+        items(entries, key = { it.first }) { (route, labels) ->
             Row(Modifier.fillMaxWidth().clickable { onOpen(route) }.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(labels.first, fontWeight = FontWeight.Medium)
@@ -116,7 +133,8 @@ fun MoreScreen(onOpen: (String) -> Unit) {
                 }
                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null)
             }
-            HorizontalDivider()
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        }
         }
         item {
             Text("Kosh ${com.prash.kosh.BuildConfig.VERSION_NAME} · encrypted on this phone and in your Drive", Modifier.padding(16.dp), fontSize = 12.sp,

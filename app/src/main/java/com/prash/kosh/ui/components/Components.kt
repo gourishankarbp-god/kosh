@@ -121,9 +121,9 @@ object Motion {
 fun SectionCard(modifier: Modifier = Modifier, title: String? = null, content: @Composable () -> Unit) {
     Card(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.5.dp),
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         // Height changes (expanding history, new rows) follow a calm spring instead of jumping.
         Column(Modifier.animateContentSize(Motion.size).padding(16.dp)) {
@@ -190,7 +190,7 @@ fun TxnRow(t: TransactionEntity, categories: Map<String, CategoryEntity>, onClic
         }
         Spacer(Modifier.width(8.dp))
         val sign = if (t.direction == "CREDIT") "+" else "−"
-        Text("$sign${Money.format(t.amountPaise)}", color = amountColor(t.type), fontWeight = FontWeight.SemiBold)
+        Text("$sign${hidden(Money.format(t.amountPaise))}", color = amountColor(t.type), fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -211,7 +211,7 @@ fun DonutChart(slices: List<Pair<String, Long>>, colors: List<Color>, centerLabe
                     start += sweep
                 }
             }
-            Text(centerLabel, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            Text(hidden(centerLabel), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
         }
         Spacer(Modifier.width(16.dp))
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {

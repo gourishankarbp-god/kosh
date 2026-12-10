@@ -1,10 +1,10 @@
-import { complete, REFS, STRING_KEYED, TABLES, TABLE_ORDER, V5_TABLES } from './schema'
+import { complete, REFS, STRING_KEYED, TABLES, TABLE_ORDER, V5_TABLES, V6_TABLES, SCHEMA } from './schema'
 import { b64, decryptJson, deriveKey, encryptJson, Hlc, CHECK_TEXT, unb64, WrongPassphrase, decrypt, encrypt, deriveRawKey, importRawKey, keyToPhrase, phraseToKey } from './crypto'
 import type { RemoteStore } from './remote'
 
 export type Row = Record<string, any> & { uid: string }
 export type Rec = { v: string; r: Record<string, any> | null }
-type State = { deviceId: string; seq: number; cursors: Record<string, number>; hlcM: number; hlcC: number; key?: CryptoKey; lastSyncAt?: number; remoteSchema?: number; v5RefreshAt?: number }
+type State = { deviceId: string; seq: number; cursors: Record<string, number>; hlcM: number; hlcC: number; key?: CryptoKey; lastSyncAt?: number; remoteSchema?: number; v5RefreshAt?: number; schema?: number }
 
 export interface Persist {
   load(): Promise<{ recs: [string, Rec][]; state?: State; outbox?: string[] }>
@@ -205,7 +205,10 @@ export class LocalDb {
       .filter((x): x is NonNullable<typeof x> => !!x && x.dev !== this.state.deviceId)
     const byDev = new Map<string, typeof files>()
     files.forEach(x => { if (!byDev.has(x.dev)) byDev.set(x.dev, []); byDev.get(x.dev)!.push(x) })
-    const cursors = { ...this.state.cursors }
+    // First sync after an upgrade that added tables: read every remaining file again, ignoring the snapshot's
+    // cursors (an older app may have written it without the new tables). Applying is idempotent.
+    const resetting = (this.state.schema ?? 4) < SCHEMA
+    const cursors: Record<string, number> = resetting ? {} : { ...this.state.cursors }
     let applied = 0
     const behind = [...byDev.entries()].some(([d, l]) => Math.min(...l.map(x => x.seq)) > (cursors[d] ?? 0) + 1)
     if (Object.keys(cursors).length === 0 || behind) {
@@ -214,7 +217,7 @@ export class LocalDb {
       if (snap) {
         const body = await decryptJson(this.key, await store.download(snap.id))
         applied += this.apply(body.records)
-        for (const [d, s] of Object.entries<number>(body.cursors ?? {})) if (d !== this.state.deviceId) cursors[d] = Math.max(cursors[d] ?? 0, s)
+        if (!resetting) for (const [d, s] of Object.entries<number>(body.cursors ?? {})) if (d !== this.state.deviceId) cursors[d] = Math.max(cursors[d] ?? 0, s)
       }
     }
     for (const [dev, list] of byDev) {
@@ -226,6 +229,7 @@ export class LocalDb {
       }
     }
     this.state.cursors = cursors
+    this.state.schema = SCHEMA
     this.state.lastSyncAt = Date.now()
     await this.flush(); this.changed()
     return applied
@@ -239,20 +243,21 @@ export class LocalDb {
 
   /** Remembers the schema the phone has declared in kosh-meta.json (missing = 4, i.e. phone 1.1). */
   async readSchema(store: RemoteStore) {
-    if ((this.state.remoteSchema ?? 0) >= 5) return
+    if ((this.state.remoteSchema ?? 0) >= SCHEMA) return
     const f = (await store.list('kosh-meta')).find(x => x.name === 'kosh-meta.json')
     if (f) this.state.remoteSchema = JSON.parse(new TextDecoder().decode(await store.download(f.id))).schema ?? 4
   }
 
   /**
-   * While the phone is still on 1.1 it ignores the 2.0 tables, so its snapshots leave them out and old ops
-   * files get tidied away after 14 days. Re-sending those records once a week keeps them in Drive until the
-   * phone is updated (then kosh-meta.json says schema 5 and this stops).
+   * While the phone is on an older version it ignores the newer tables (2.0: V5_TABLES, 2.1: V6_TABLES), so its
+   * snapshots leave them out and old ops files get tidied away after 14 days. Re-sending those records once a week
+   * keeps them in Drive until the phone is updated (then kosh-meta.json says schema 6 and this stops).
    */
   keepV5Alive(now = Date.now()) {
-    if ((this.state.remoteSchema ?? 4) >= 5) return
+    const remote = this.state.remoteSchema ?? 4
+    if (remote >= SCHEMA) return
     if (now - (this.state.v5RefreshAt ?? 0) < 7 * 86_400_000) return
-    for (const t of V5_TABLES) for (const u of this.tables.get(t)!.keys()) this.outbox.add(`${t}|${u}`)
+    for (const t of remote < 5 ? [...V5_TABLES, ...V6_TABLES] : V6_TABLES) for (const u of this.tables.get(t)!.keys()) this.outbox.add(`${t}|${u}`)
     this.state.v5RefreshAt = now
   }
 

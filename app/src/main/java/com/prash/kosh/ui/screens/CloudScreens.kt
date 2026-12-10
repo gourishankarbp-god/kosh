@@ -303,7 +303,7 @@ fun ArchiveMonthScreen(month: String, onBack: () -> Unit) {
 /* ------------------------------------------------------------------ AI assistant */
 
 @Composable
-fun AssistantScreen(main: MainViewModel, onBack: () -> Unit) {
+fun AssistantScreen(main: MainViewModel, onBack: (() -> Unit)?, onOpen: (String) -> Unit = {}, onOpenTxn: (Long) -> Unit = {}) {
     val ctx = LocalContext.current
     val app = KoshApp.get(ctx)
     val ai = app.ai
@@ -314,6 +314,7 @@ fun AssistantScreen(main: MainViewModel, onBack: () -> Unit) {
     val chat = remember { mutableStateListOf<Triple<Boolean, String, String>>() } // (me, text, footer)
     var busy by remember { mutableStateOf<String?>(null) }
     var findings by remember { mutableStateOf<List<com.prash.kosh.ai.Finding>?>(null) }
+    @Suppress("UNUSED_VARIABLE") var findingLines by remember { mutableStateOf<List<String>>(emptyList()) }
     var note by remember { mutableStateOf<String?>(null) }
     var suggestions by remember { mutableStateOf<List<com.prash.kosh.ai.AiSuggestion>>(emptyList()) }
     var summary by remember { mutableStateOf<String?>(null) }
@@ -333,6 +334,7 @@ fun AssistantScreen(main: MainViewModel, onBack: () -> Unit) {
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { ScreenHeader("AI assistant", onBack) }
+        item { IntelligenceSection(main, onOpen, onOpenTxn) { findingLines = it } }
         item {
             SectionCard(title = "On-device AI (free, private)") {
                 Text("Runs an open model on this phone. Nothing you ask or store is sent to any AI service, and there is no key or cost.", fontSize = 13.sp)

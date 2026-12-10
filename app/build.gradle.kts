@@ -16,8 +16,8 @@ android {
         applicationId = "com.prash.kosh"
         minSdk = 26
         targetSdk = 35
-        versionCode = 10
-        versionName = "2.0.0"
+        versionCode = 13
+        versionName = "2.1.0"
     }
 
     // Your personal signing key. Keep keystore/ safe: every future update must be signed with it,

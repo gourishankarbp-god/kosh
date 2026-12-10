@@ -222,6 +222,10 @@ describe('2.0 schema (new tables only)', () => {
     expect(w.outbox.size).toBe(0); expect(w.state.remoteSchema).toBe(4)
     w.state.v5RefreshAt = Date.now() - 8 * 86_400_000; w.keepV5Alive(); expect(w.outbox.has('shared_groups|' + g)).toBe(true)
     w.state.remoteSchema = 5; w.outbox.clear(); w.state.v5RefreshAt = 0; w.keepV5Alive(); expect(w.outbox.size).toBe(0)
+    // A phone on 2.0 (schema 5) skips the 2.1 tables: those are re-sent until it says schema 6.
+    const p = w.put('user_prefs', { key: 'smallTicketPaise', value: '30000' }); w.outbox.clear(); w.state.v5RefreshAt = 0; w.keepV5Alive()
+    expect(w.outbox.has('user_prefs|' + p)).toBe(true); expect(w.outbox.has('shared_groups|' + g)).toBe(false)
+    w.state.remoteSchema = 6; w.outbox.clear(); w.state.v5RefreshAt = 0; w.keepV5Alive(); expect(w.outbox.size).toBe(0)
   })
 })
 

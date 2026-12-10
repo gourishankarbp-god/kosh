@@ -46,7 +46,7 @@ class CrossPlatformTest {
         val d = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Kolkata")).format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yy"))
         repo.ingest(RawInput(CaptureSource.SMS, "VM-HDFCBK-S", "Sent Rs.250.00\nFrom HDFC Bank A/C *4821\nTo SWIGGY\nOn $d\nRef 432112345678\nNot You?", System.currentTimeMillis()))
         SyncEngine(db, FolderRemoteStore(dir), MemorySyncState("phoneA")).setup(pass)
-        assertTrue(String(File(dir, "kosh-meta.json").readBytes()).contains("\"schema\":5"))
+        assertTrue(String(File(dir, "kosh-meta.json").readBytes()).contains("\"schema\":6"))
         db.close()
     }
 
@@ -70,6 +70,12 @@ class CrossPlatformTest {
         assertEquals(web.id, db.v5().entries(g.id).single().transactionId)
         assertEquals("80G", db.v5().taxSections().single { it.categoryId == "shopping.clothing" }.section)
         assertEquals(web.id, db.v5().allAttachments().single().transactionId) // the unknown "kind" column was skipped, not fatal
+        // 2.1 tables: card details point at the phone's own account id; preferences and classes keep their text keys.
+        val card = db.profiles().allCards().single()
+        assertEquals(web.accountId, card.accountId)
+        assertEquals(20_000_000L, card.creditLimitPaise); assertEquals(225_000L, card.minDuePaise); assertEquals("2026-12-25", card.dueDate)
+        assertEquals("30000", db.profiles().allPrefs().single { it.key == "smallTicketPaise" }.value)
+        assertEquals("DISCRETIONARY", db.profiles().allClasses().single { it.categoryId == "shopping" }.spendClass)
         val repo = Repository(db)
         val loan = repo.loans().single { it.person == "Ravi" }
         assertEquals(600_000L, loan.pending) // borrowed 10,000, a linked 4,000 payment paid back

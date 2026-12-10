@@ -38,6 +38,10 @@ interface TransactionDao {
     @Query("""SELECT * FROM transactions WHERE dateMillis BETWEEN :from AND :to AND status IN $COUNTED ORDER BY dateMillis""")
     suspend fun countedBetween(from: Long, to: Long): List<TransactionEntity>
 
+    /** Everything in a window, any status (Analytics applies the POSTED-only rule). Uses the dateMillis index. */
+    @Query("SELECT * FROM transactions WHERE dateMillis BETWEEN :from AND :to")
+    fun observeBetween(from: Long, to: Long): Flow<List<TransactionEntity>>
+
     @Query("SELECT * FROM transactions WHERE dateMillis < :before") suspend fun olderThan(before: Long): List<TransactionEntity>
     @Query("DELETE FROM transactions WHERE id IN (:ids)") suspend fun deleteIds(ids: List<Long>)
     @Query("DELETE FROM transactions WHERE id = :id") suspend fun delete(id: Long)
@@ -270,6 +274,7 @@ interface GoalDao {
     @Query("SELECT goalId AS investmentId, SUM(CASE WHEN amountPaise > 0 THEN amountPaise ELSE 0 END) AS contributed, SUM(CASE WHEN amountPaise < 0 THEN -amountPaise ELSE 0 END) AS withdrawn, MAX(dateMillis) AS lastContribution, COUNT(*) AS count FROM goal_contributions GROUP BY goalId")
     fun observeTotals(): Flow<List<InvestmentTotal>>
     @Query("SELECT * FROM goal_contributions WHERE goalId = :goalId ORDER BY dateMillis DESC") fun observeContributions(goalId: Long): Flow<List<GoalContributionEntity>>
+    @Query("SELECT * FROM goal_contributions") fun observeAllContributions(): Flow<List<GoalContributionEntity>>
     @Query("SELECT * FROM savings_goals") suspend fun all(): List<GoalEntity>
     @Query("SELECT * FROM goal_contributions") suspend fun allContributions(): List<GoalContributionEntity>
     @Insert suspend fun insertAll(items: List<GoalEntity>)
@@ -310,6 +315,8 @@ interface ExtrasDao {
     @Insert suspend fun insertSplits(items: List<SplitEntity>)
     @Query("DELETE FROM transaction_splits WHERE transactionId = :txnId") suspend fun clearSplits(txnId: Long)
     @Query("SELECT * FROM transaction_splits") suspend fun allSplits(): List<SplitEntity>
+    @Query("SELECT s.* FROM transaction_splits s JOIN transactions t ON t.id = s.transactionId WHERE t.dateMillis BETWEEN :from AND :to")
+    fun observeSplitsBetween(from: Long, to: Long): Flow<List<SplitEntity>>
     @Query("SELECT * FROM transaction_splits WHERE transactionId IN (:ids)") suspend fun splitsFor(ids: List<Long>): List<SplitEntity>
     @Query("DELETE FROM transaction_splits WHERE transactionId IN (:ids)") suspend fun deleteSplitsFor(ids: List<Long>)
     // summaries
@@ -368,4 +375,28 @@ interface V5Dao {
     @Query("SELECT * FROM attachments") suspend fun allAttachments(): List<AttachmentEntity>
     @Insert suspend fun insertAttachment(a: AttachmentEntity): Long
     @Query("DELETE FROM attachments WHERE id = :id") suspend fun deleteAttachment(id: Long)
+}
+
+/** Kosh 2.1 tables (v6): card details, category classes, shared preferences. */
+@Dao
+interface ProfileDao {
+    @Upsert suspend fun upsertCard(c: CardProfileEntity): Long
+    @Query("SELECT * FROM card_profiles ORDER BY updatedAt") fun observeCards(): Flow<List<CardProfileEntity>>
+    @Query("SELECT * FROM card_profiles ORDER BY updatedAt") suspend fun allCards(): List<CardProfileEntity>
+    @Query("SELECT * FROM card_profiles WHERE accountId = :accountId ORDER BY updatedAt DESC LIMIT 1") suspend fun card(accountId: Long): CardProfileEntity?
+    @Insert suspend fun insertAllCards(items: List<CardProfileEntity>)
+    @Query("DELETE FROM card_profiles") suspend fun clearCards()
+
+    @Upsert suspend fun upsertClass(c: CategoryProfileEntity)
+    @Query("DELETE FROM category_profiles WHERE categoryId = :categoryId") suspend fun deleteClass(categoryId: String)
+    @Query("SELECT * FROM category_profiles") fun observeClasses(): Flow<List<CategoryProfileEntity>>
+    @Query("SELECT * FROM category_profiles") suspend fun allClasses(): List<CategoryProfileEntity>
+    @Insert suspend fun insertAllClasses(items: List<CategoryProfileEntity>)
+    @Query("DELETE FROM category_profiles") suspend fun clearClasses()
+
+    @Upsert suspend fun upsertPref(p: UserPrefEntity)
+    @Query("SELECT * FROM user_prefs") fun observePrefs(): Flow<List<UserPrefEntity>>
+    @Query("SELECT * FROM user_prefs") suspend fun allPrefs(): List<UserPrefEntity>
+    @Insert suspend fun insertAllPrefs(items: List<UserPrefEntity>)
+    @Query("DELETE FROM user_prefs") suspend fun clearPrefs()
 }

@@ -291,6 +291,29 @@ class AiTools(private val db: AppDatabase, private val repo: com.prash.kosh.data
     }
 }
 
+/**
+ * Checks the on-device model's wording of Kosh's own findings before it is shown (spec §8.2: validated and sanitised).
+ * Every rupee amount and percentage in the text must already be in the facts it was given, words like "fraud" are not
+ * allowed, and formatting is stripped to plain bullets. Returns null when the text fails (the local findings are shown instead).
+ */
+object Narrative {
+    private val amount = Regex("""₹\s?([\d,]+(?:\.\d{1,2})?)""")
+    private val pct = Regex("""(\d+(?:\.\d+)?)\s?%""")
+    private fun nums(r: Regex, s: String) = r.findAll(s).map { m ->
+        val v = m.groupValues[1].replace(",", ""); if ('.' in v) v.trimEnd('0').trimEnd('.') else v
+    }.toSet()
+
+    fun validate(out: String, facts: String): String? {
+        val text = out.replace(Regex("""(?m)^#+\s*"""), "").replace("**", "").replace(Regex("""(?m)^\s*[*-]\s+"""), "• ").trim()
+        if (text.isBlank() || text.length > 2000) return null
+        if (Regex("""(?i)\b(fraud|scam|stolen|irresponsible|wasteful)\b""").containsMatchIn(text)) return null
+        val known = nums(amount, facts) + nums(pct, facts) + nums(Regex("""(\d[\d,]*)"""), facts)
+        if (!nums(amount, text).all { it in known }) return null
+        if (!nums(pct, text).all { it in known }) return null
+        return text
+    }
+}
+
 data class AiSuggestion(val rawId: Long, val type: String, val direction: String, val amountPaise: Long, val merchant: String?, val categoryId: String?, val dateMillis: Long, val confidence: Int)
 data class QaResult(val answer: String, val tools: List<String>, val local: Boolean)
 data class Finding(val kind: String, val title: String, val detail: String, val amountPaise: Long)
@@ -478,6 +501,33 @@ class AiAgents(
         val p = ready() ?: return null; if (findings.isEmpty()) return null
         return p.generate("You are Kosh. Summarise these findings about the user's spending in at most 4 short bullet points with one practical next step each. Use only the facts given.",
             listOf("user" to findings.joinToString("\n") { "${it.title}: ${it.detail}" }), maxTokens = 300).trim()
+    }
+
+    // ---------------------------------------------------------------- Kosh Intelligence briefing (cached by findings fingerprint)
+
+    private val cache = context.getSharedPreferences("kosh_ai_cache", Context.MODE_PRIVATE)
+    /** Previously written briefing for exactly these findings, with when it was written. */
+    fun cachedBriefing(key: String): Pair<String, Long>? = cache.getString(key, null)?.let { v -> v.substringAfter('|') to (v.substringBefore('|').toLongOrNull() ?: 0) }
+    /** True when the on-device model is downloaded and running. */
+    val modelReady: Boolean get() = ready() != null
+
+    /**
+     * The on-device model rewrites Kosh's findings (already calculated locally, figures included) as a short briefing.
+     * Nothing leaves the phone. The result is validated ([Narrative.validate]) and cached by the findings fingerprint,
+     * so unchanged data never runs the model again. Null when no model is ready.
+     */
+    suspend fun briefing(key: String, period: String, lines: List<String>): Pair<String, Long>? {
+        cachedBriefing(key)?.let { return it }
+        val p = ready() ?: return null
+        val facts = lines.joinToString("\n") { "- " + Masker.mask(it) }
+        val out = p.generate("You are Kosh, a calm personal-finance assistant for one user in India. Amounts are Indian rupees.",
+            listOf("user" to "These findings were calculated by Kosh from my own saved transactions for $period:\n$facts\n\n" +
+                "Rewrite them as a short briefing of at most 6 bullet points, most important first. Use only the figures given; do not invent numbers. " +
+                "No judgemental words, never say fraud; end with at most one practical next step."), maxTokens = 400)
+        val text = Narrative.validate(out, facts) ?: throw IllegalStateException("The on-device model's wording did not match Kosh's figures, so it was not shown.")
+        val now = System.currentTimeMillis()
+        cache.edit { if (cache.all.size > 30) clear(); putString(key, "$now|$text") }
+        return text to now
     }
 
     // ---------------------------------------------------------------- monthly summary

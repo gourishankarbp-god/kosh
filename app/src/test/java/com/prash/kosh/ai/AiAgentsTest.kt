@@ -137,4 +137,14 @@ class AiAgentsTest {
         assertEquals(2, db.transactions().all().size)
         assertEquals(1, c[IngestOutcome.MERGED])
     }
+
+    /** The on-device model may only reword Kosh's findings: invented figures and "fraud" are rejected, formatting is stripped. */
+    @org.junit.Test fun narrativeAcceptsOnlyGivenFigures() {
+        val facts = "- Food spending is up 232%. ₹1,400 → ₹4,650, compared with the same days of the previous period.\n- Safe to spend ₹79 a day"
+        val ok = com.prash.kosh.ai.Narrative.validate("## Briefing\n* **Food** up 232% (₹1,400 → ₹4,650)\n* Keep to ₹79 a day", facts)
+        org.junit.Assert.assertEquals("Briefing\n• Food up 232% (₹1,400 → ₹4,650)\n• Keep to ₹79 a day", ok)
+        org.junit.Assert.assertNull(com.prash.kosh.ai.Narrative.validate("Food up 232%, about ₹5,000 more", facts))   // ₹5,000 was never given
+        org.junit.Assert.assertNull(com.prash.kosh.ai.Narrative.validate("Food up 250%", facts))                     // wrong percentage
+        org.junit.Assert.assertNull(com.prash.kosh.ai.Narrative.validate("This looks like fraud at ₹4,650", facts))   // never says fraud
+    }
 }

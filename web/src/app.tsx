@@ -4,6 +4,7 @@ import type { LocalDb } from './db'
 import { DriveStore, googleToken, hasToken, forgetToken, AuthRequired, type RemoteStore } from './remote'
 import { WrongPassphrase } from './crypto'
 import * as P from './pages/index'
+import * as H from './home'
 import { REVIEW_STATUSES, txns, budgetPcts, privacy, setPrivacy } from './logic'
 import { Toasts, toast } from './toast'
 
@@ -14,19 +15,27 @@ export const useApp = () => useContext(Ctx)
 export function useDb() { const { db } = useApp(); useSyncExternalStore(f => db.subscribe(f), () => db.version); return db }
 
 const ROUTES: [string, string, (p: { arg?: string }) => JSX.Element][] = [
-  ['home', 'Home', P.Home], ['txns', 'Transactions', P.Transactions], ['review', 'Review', P.Review], ['accounts', 'Accounts', P.Accounts],
+  ['home', 'Home', H.Home], ['insights', 'Insights', H.Insights], ['txns', 'Transactions', P.Transactions], ['review', 'To review', P.Review], ['accounts', 'Accounts', P.Accounts],
   ['cash', 'Cash', P.Cash], ['budgets', 'Budgets', P.Budgets], ['recurring', 'Recurring & due', P.Recurring], ['goals', 'Goals', P.Goals],
   ['policies', 'LIC & deposits', P.Policies], ['loans', 'Loans', P.Loans], ['shared', 'Shared bills', P.Shared], ['reports', 'Reports', P.Reports], ['import', 'Import', P.Import],
   ['assistant', 'AI assistant', P.Assistant], ['categories', 'Categories & rules', P.Categories], ['archive', 'Archive', P.Archive], ['settings', 'Settings & sync', P.Settings],
 ]
-/** The sidebar shows these five sections; the pages inside each appear as tabs at the top of the page. Page addresses are unchanged. */
-const GROUPS: { id: string; label: string; routes: string[] }[] = [
-  { id: 'home', label: 'Home', routes: ['home'] },
-  { id: 'money', label: 'Money', routes: ['txns', 'review', 'accounts', 'cash'] },
-  { id: 'plan', label: 'Plan', routes: ['budgets', 'recurring', 'goals', 'policies', 'loans', 'shared'] },
-  { id: 'insights', label: 'Insights', routes: ['reports', 'assistant'] },
-  { id: 'manage', label: 'Manage', routes: ['import', 'categories', 'archive', 'settings'] },
+/**
+ * Five main destinations (spec §4.1, same as the phone's tabs), then secondary sections. Pages inside a section
+ * appear as tabs at the top of the page. Page addresses (#/budgets etc.) are unchanged.
+ */
+const GROUPS: { id: string; label: string; icon: string; routes: string[]; secondary?: boolean }[] = [
+  { id: 'home', label: 'Home', icon: '⌂', routes: ['home'] },
+  { id: 'insights', label: 'Insights', icon: '📈', routes: ['insights', 'reports'] },
+  { id: 'activity', label: 'Activity', icon: '🧾', routes: ['txns', 'review', 'import'] },
+  { id: 'accounts', label: 'Accounts', icon: '👛', routes: ['accounts', 'cash', 'loans'] },
+  { id: 'ai', label: 'AI', icon: '✦', routes: ['assistant'] },
+  { id: 'plan', label: 'Plan', icon: '', routes: ['budgets', 'recurring', 'goals', 'policies', 'shared'], secondary: true },
+  { id: 'manage', label: 'Manage', icon: '', routes: ['categories', 'archive', 'settings'], secondary: true },
 ]
+/** Privacy toggle: hides amounts on Home, Insights and Accounts (remembered in this browser). */
+const HideCtx = createContext<{ hide: boolean; toggle: () => void }>({ hide: false, toggle: () => {} })
+export const useHide = () => useContext(HideCtx)
 const routeLabel = (r: string) => ROUTES.find(x => x[0] === r)?.[1] ?? r
 const groupOf = (r: string) => GROUPS.find(g => g.routes.includes(r)) ?? GROUPS[0]
 
@@ -88,7 +97,7 @@ export function App({ db }: { db: LocalDb }) {
 
   const sync: Sync = { store, status, busy, needsSignIn, run, connect, clientId, setClientId: (s: string) => { localStorage.setItem('kosh.clientId', s.trim()); setCid(s.trim()) } }
   const [route, arg] = useRoute()
-  const Page = ROUTES.find(r => r[0] === route)?.[2] ?? P.Home
+  const Page = ROUTES.find(r => r[0] === route)?.[2] ?? H.Home
   const group = groupOf(route)
   const [lastIn, setLastIn] = useState<Record<string, string>>({})
   useEffect(() => { setLastIn(l => l[group.id] === route ? l : { ...l, [group.id]: route }) }, [group.id, route])
@@ -111,13 +120,17 @@ export function App({ db }: { db: LocalDb }) {
     addEventListener('keydown', f); return () => removeEventListener('keydown', f)
   }, [togglePrivacy])
   useEffect(() => { document.documentElement.dataset.theme = theme; localStorage.setItem('kosh.theme', theme) }, [theme])
+  const link = (g: typeof GROUPS[number]) => <a key={g.id} href={'#/' + (g.id === group.id ? route : lastIn[g.id] ?? g.routes[0])} className={(g.id === group.id ? 'on' : '') + (g.secondary ? ' sec' : '')}
+    aria-current={g.id === group.id ? 'page' : undefined}>{g.icon && <span className="ico" aria-hidden>{g.icon}</span>}<span className="lbl">{g.label}</span>{g.routes.includes('review') && <ReviewBadge />}</a>
 
   return (
     <Ctx.Provider value={{ db, sync }}>
+    <HideCtx.Provider value={{ hide: hidden, toggle: togglePrivacy }}>
       <div className="shell">
-        <nav className="side">
+        <nav className="side" aria-label="Main">
           <div className="brand">Kosh</div>
-          {GROUPS.map(g => <a key={g.id} href={'#/' + (g.id === group.id ? route : lastIn[g.id] ?? g.routes[0])} className={g.id === group.id ? 'on' : ''}>{g.label}{g.routes.includes('review') && <ReviewBadge />}</a>)}
+          <div className="primary-nav">{GROUPS.filter(g => !g.secondary).map(link)}</div>
+          <div className="side-sec"><small className="muted">More</small>{GROUPS.filter(g => g.secondary).map(link)}</div>
           <button className={'eye' + (hidden ? ' on' : '')} onClick={togglePrivacy} title="Hide or show amounts (p)" aria-pressed={hidden}>{hidden ? '◉ Amounts hidden' : '◎ Hide amounts'}</button>
           <div className="side-foot">
             <button className="link" onClick={() => setAdding(true)} title="New transaction (n)">+ Add transaction</button>
@@ -125,6 +138,8 @@ export function App({ db }: { db: LocalDb }) {
           </div>
         </nav>
         <main>
+          <nav className="mobile-more" aria-label="More">{GROUPS.filter(g => g.secondary).flatMap(g => g.routes).map(r => <a key={r} href={'#/' + r} className={r === route ? 'on' : ''}>{routeLabel(r)}</a>)}
+            <button className="link" onClick={() => setTheme(theme === 'dark' ? 'light' : theme === 'light' ? 'system' : 'dark')}>Theme: {theme}</button></nav>
           {group.routes.length > 1 && <div className="subnav">{group.routes.map(r => <a key={r} href={'#/' + r} className={r === route ? 'on' : ''}>{routeLabel(r)}{r === 'review' && <ReviewBadge />}</a>)}</div>}
           {db.connected && needsSignIn && <div className="banner">Signed out of Google — <button onClick={() => run(true)}>Sign in & sync</button></div>}
           {DEMO && <div className="banner">Demo data — changes are not saved. Remove ?demo from the address to use your own data.</div>}
@@ -134,6 +149,7 @@ export function App({ db }: { db: LocalDb }) {
         {adding && <P.TxnEditor onClose={() => setAdding(false)} />}
         <Toasts />
       </div>
+    </HideCtx.Provider>
     </Ctx.Provider>
   )
 }

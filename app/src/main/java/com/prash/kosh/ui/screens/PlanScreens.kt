@@ -118,7 +118,8 @@ fun rememberBudgetRows(main: MainViewModel, month: YearMonth): List<BudgetRow> {
 fun rememberUpcoming(main: MainViewModel, horizon: Long = 30): List<DueItem> {
     val db = main.repo.db
     val flow = remember(horizon) {
-        combine(db.recurring().observeAll(), db.investments().observeAll(), db.investments().observeTotals()) { _, _, _ -> }
+        combine(db.recurring().observeAll(), db.investments().observeAll(), db.investments().observeTotals(), db.profiles().observeCards(),
+            db.transactions().observeAccountFlows()) { _, _, _, _, _ -> }
             .mapLatest { main.repo.upcoming(LocalDate.now(IST), horizon) }
     }
     return flow.collectAsState(initial = emptyList()).value
@@ -166,7 +167,7 @@ fun MoneyField(label: String, value: String, onChange: (String) -> Unit, modifie
 /* ------------------------------------------------------------------ Plan hub */
 
 @Composable
-fun PlanScreen(main: MainViewModel, onOpen: (String) -> Unit) {
+fun PlanScreen(main: MainViewModel, onBack: (() -> Unit)? = null, onOpen: (String) -> Unit) {
     val month = YearMonth.now(IST)
     val rows = rememberBudgetRows(main, month)
     val due = rememberUpcoming(main)
@@ -177,7 +178,7 @@ fun PlanScreen(main: MainViewModel, onOpen: (String) -> Unit) {
     val today = LocalDate.now(IST)
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { Text("Plan", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
+        item { ScreenHeader("Plan", onBack) }
         item {
             HubCard("Budgets", onClick = { onOpen("budgets") }) {
                 if (rows.isEmpty()) Text("No budgets yet. Set a monthly limit per category.", fontSize = 13.sp)
@@ -553,6 +554,9 @@ fun GoalsScreen(main: MainViewModel, onBack: () -> Unit) {
                     if (need > 0) Text("Save ${Money.format(need, showPaise = false)} a month to reach it by ${target!!.format(DateTimeFormatter.ofPattern("MMM yyyy"))}",
                         fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+                val contribs by remember(g.id) { main.repo.db.goals().observeContributions(g.id) }.collectAsState(initial = emptyList())
+                GoalProjection(com.prash.kosh.engine.Analytics.goalReport(g.targetPaise,
+                    contribs.map { com.prash.kosh.engine.Analytics.Contribution(it.amountPaise, it.dateMillis) }, target, today))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
                     OutlinedButton(onClick = { adding = g }) { Text("Add or take out money") }
                 }

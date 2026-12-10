@@ -16,9 +16,10 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
         SplitEntity::class, SummaryEntity::class, DocumentEntity::class, ArchiveIndexEntity::class,
         SyncMetaEntity::class, SyncOutboxEntity::class, SyncFlagEntity::class, TaughtPatternEntity::class,
         SharedGroupEntity::class, SharedEntryEntity::class, CategoryTaxEntity::class, AttachmentEntity::class,
+        CardProfileEntity::class, CategoryProfileEntity::class, UserPrefEntity::class,
     ],
     views = [ExpenseLine::class],
-    version = 5,
+    version = 6,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -37,6 +38,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun sync(): SyncDao
     abstract fun taught(): TaughtPatternDao
     abstract fun v5(): V5Dao
+    abstract fun profiles(): ProfileDao
 
     companion object {
         fun create(context: Context): AppDatabase {
@@ -45,7 +47,7 @@ abstract class AppDatabase : RoomDatabase() {
             return Room.databaseBuilder(context, AppDatabase::class.java, "kosh.db")
                 .openHelperFactory(SupportOpenHelperFactory(passphrase))
                 // Upgrades keep every existing transaction: explicit migrations only, never destructive.
-                .addMigrations(Migrations.V1_TO_V2, Migrations.V2_TO_V3, Migrations.V3_TO_V4, Migrations.V4_TO_V5)
+                .addMigrations(Migrations.V1_TO_V2, Migrations.V2_TO_V3, Migrations.V3_TO_V4, Migrations.V4_TO_V5, Migrations.V5_TO_V6)
                 .addCallback(Migrations.TRIGGERS_CALLBACK)
                 .build()
         }

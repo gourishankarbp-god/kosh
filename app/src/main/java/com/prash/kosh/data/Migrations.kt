@@ -60,6 +60,22 @@ object Migrations {
 
     const val V4_CREATE_TAUGHT = "CREATE TABLE IF NOT EXISTS `taught_patterns` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `sender` TEXT, `keywords` TEXT NOT NULL, `direction` TEXT NOT NULL, `type` TEXT NOT NULL, `categoryId` TEXT NOT NULL, `amountIndex` INTEGER NOT NULL, `accountId` INTEGER, `sample` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, `matchCount` INTEGER NOT NULL, `lastMatchedAt` INTEGER)"
 
+    /**
+     * 2.0 -> 2.1: card details, category classes and shared preferences (new synced tables only).
+     * Also creates the 2.0 tables when missing: test builds 1.3.0/1.4.0 (Dec 2026) used "version 5" for the v6 tables,
+     * so a phone that ran one of them reaches 6 with every table present (all statements are IF NOT EXISTS).
+     */
+    val V5_TO_V6 = object : Migration(5, 6) {
+        override fun migrate(db: SupportSQLiteDatabase) { (V5_CREATE + V6_CREATE).forEach(db::execSQL) }
+    }
+
+    val V6_CREATE: List<String> = listOf(
+        "CREATE TABLE IF NOT EXISTS `card_profiles` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `accountId` INTEGER NOT NULL, `creditLimitPaise` INTEGER, `statementDay` INTEGER, `dueDay` INTEGER, `statementDate` TEXT, `statementBalancePaise` INTEGER, `totalDuePaise` INTEGER, `minDuePaise` INTEGER, `dueDate` TEXT, `updatedAt` INTEGER NOT NULL)",
+        "CREATE INDEX IF NOT EXISTS `index_card_profiles_accountId` ON `card_profiles` (`accountId`)",
+        "CREATE TABLE IF NOT EXISTS `category_profiles` (`categoryId` TEXT NOT NULL, `spendClass` TEXT NOT NULL, PRIMARY KEY(`categoryId`))",
+        "CREATE TABLE IF NOT EXISTS `user_prefs` (`key` TEXT NOT NULL, `value` TEXT NOT NULL, PRIMARY KEY(`key`))",
+    )
+
     /** Tables whose changes are synced, with the column that identifies a row locally. */
     val SYNCED_TABLES = linkedMapOf(
         "accounts" to "id", "categories" to "id", "merchants" to "key", "keyword_rules" to "id",
@@ -68,6 +84,8 @@ object Migrations {
         "investment_entries" to "id", "goal_contributions" to "id", "summaries" to "id", "documents" to "id",
         "archive_index" to "month",
         "category_tax" to "categoryId", "shared_groups" to "id", "shared_entries" to "id", "attachments" to "id",
+        // Kosh 2.1 (v6). Appended last so references (card -> account) are applied after their targets.
+        "card_profiles" to "id", "category_profiles" to "categoryId", "user_prefs" to "key",
     )
 
     fun triggerSql(): List<String> = SYNCED_TABLES.flatMap { (t, k) ->

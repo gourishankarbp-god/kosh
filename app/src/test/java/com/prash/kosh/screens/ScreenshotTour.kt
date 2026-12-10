@@ -13,6 +13,7 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -78,6 +79,10 @@ class ScreenshotTour {
 
     private fun waitText(t: String) = compose.waitUntil(8_000) { compose.onAllNodesWithText(t).fetchSemanticsNodes().isNotEmpty() }
     private fun tap(t: String) { waitText(t); compose.onAllNodesWithText(t).onFirst().performClick(); settle() }
+    private fun tapContains(t: String) {
+        compose.waitUntil(8_000) { compose.onAllNodesWithText(t, substring = true).fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodesWithText(t, substring = true).onFirst().performClick(); settle()
+    }
     private fun scrollTap(t: String) {
         settle()
         compose.onAllNodes(androidx.compose.ui.test.hasScrollAction()).onLast()
@@ -85,6 +90,8 @@ class ScreenshotTour {
         tap(t)
     }
     private fun back() { compose.onAllNodesWithContentDescription("Back").onLast().performClick(); settle() }
+    /** The phone's own Back button (works even when the on-screen arrow is scrolled away). */
+    private fun systemBack() { compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }; settle() }
     /** Let navigation transitions finish so only the new screen is on display. */
     private fun settle() { repeat(3) { compose.mainClock.advanceTimeBy(400); compose.waitForIdle() } }
 
@@ -199,21 +206,26 @@ class ScreenshotTour {
             if (d != null) d() else KoshNav(app)
         } } }
 
-        waitText("Where the money went"); shot("01-dashboard")
+        // Kosh 2.0: five tabs (Home · Insights · Activity · Accounts · AI); everything else is under Home's menu.
+        waitText("Available money"); shot("01-dashboard")
         tap("Activity"); waitText("Apollo"); shot("02-transactions")
         tap("Apollo"); waitText("Source messages"); shot("03-edit-transaction"); back()
         compose.onNodeWithContentDescription("Add transaction").performClick(); waitText("Add transaction"); shot("04-add-transaction"); back()
-        tap("Review"); waitText("Keep both"); shot("05-review")
-        tap("More"); waitText("Capture & import"); shot("06-more")
+        tapContains("To review"); waitText("Keep both"); shot("05-review")
+        tap("Insights"); waitText("Net savings"); shot("22-insights-month")
+        compose.onAllNodesWithText("This FY").onFirst().performScrollTo().performClick(); settle(); waitText("Savings rate"); shot("23-insights-year")
+        tap("Accounts"); waitText("In banks"); shot("29-accounts")
+        tap("AI"); waitText("Kosh Intelligence"); shot("33-assistant")
+        tap("Home"); compose.onNodeWithContentDescription("More: plan, rules and settings").performClick(); settle()
+        waitText("Capture & import"); shot("06-more")
         listOf(
-            "Capture & import" to "07-capture", "Accounts" to "08-accounts", "Categories" to "09-categories",
+            "Capture & import" to "07-capture", "Categories" to "09-categories",
             "Merchant rules" to "10-merchant-rules", "Keyword rules" to "11-keyword-rules", "Ignored messages" to "12-ignored",
             "Backup & restore" to "13-backup", "Privacy & security" to "14-app-lock",
         ).forEach { (entry, file) ->
             scrollTap(entry); compose.waitForIdle(); Thread.sleep(400); shot(file); back()
         }
-        // Phase 2 and 3 screens.
-        tap("Plan"); waitText("Budgets"); shot("15-plan")
+        scrollTap("Plan overview"); waitText("Budgets"); shot("15-plan"); back()
         val noop = {}
         show { com.prash.kosh.ui.screens.BudgetsScreen(main, noop) }; waitText("This month"); shot("16-budgets")
         show { com.prash.kosh.ui.screens.UpcomingScreen(main, noop) }; waitText("Next 60 days"); shot("17-upcoming")
@@ -221,7 +233,6 @@ class ScreenshotTour {
         show { com.prash.kosh.ui.screens.InvestmentDetailScreen(main, licId, noop, noop) }; waitText("Premiums paid"); shot("19-investment-lic")
         show { com.prash.kosh.ui.screens.InvestmentEditScreen(main, null) {} }; waitText("Bank, insurer or fund house"); shot("20-add-investment")
         show { com.prash.kosh.ui.screens.CashScreen(main, noop) {} }; waitText("Cash in hand"); shot("28-cash")
-        show { com.prash.kosh.ui.screens.AccountsScreen(main, noop) }; waitText("In banks"); shot("29-accounts")
         show { com.prash.kosh.ui.screens.ReportsScreen(main, noop) }; waitText("Monthly expenses"); Thread.sleep(500); shot("30-reports")
         show { com.prash.kosh.ui.screens.RecognitionSettingsScreen(noop) }; waitText("Confidence thresholds"); shot("31-recognition")
         kotlinx.coroutines.runBlocking {
@@ -229,7 +240,6 @@ class ScreenshotTour {
             app.db.extras().upsertArchive(com.prash.kosh.data.ArchiveIndexEntity(old, 9_500_000, 6_120_000, 0, 1_000_000, 300_000, 2_100_000, 450_000, "{}", 142, System.currentTimeMillis()))
         }
         show { com.prash.kosh.ui.screens.SyncScreen(main, noop) {} }; waitText("Connect Google Drive"); shot("32-sync")
-        show { com.prash.kosh.ui.screens.AssistantScreen(main, noop) }; waitText("Ask about your money"); shot("33-assistant")
         show { androidx.compose.foundation.lazy.LazyColumn { item { com.prash.kosh.ui.screens.ImportExtrasSection() } } }; waitText("Choose screenshot"); shot("34-import-extras")
         // Kosh 2.0 screens.
         kotlinx.coroutines.runBlocking {
@@ -250,13 +260,11 @@ class ScreenshotTour {
         show { com.prash.kosh.ui.screens.BudgetsScreen(main, noop) }; waitText("This month"); shot("43-sub-budgets")
         show { com.prash.kosh.ui.screens.EditTransactionScreen(main, null) {} }; waitText("Add transaction"); tap("Transfer"); waitText("Pay back"); tap("Pay back"); shot("44-transfer-payback")
         show { com.prash.kosh.ui.screens.GoalsScreen(main, noop) }; waitText("Emergency fund"); shot("21-goals")
-        show { com.prash.kosh.ui.screens.InsightsScreen(main, noop) }; waitText("Recurring expense ratio"); shot("22-insights-month")
-        tap("Financial year"); waitText(com.prash.kosh.engine.Metrics.fyLabel(com.prash.kosh.engine.Metrics.fyStartYear(java.time.LocalDate.now(ist)))); shot("23-insights-year")
-        direct = null; settle(); waitText("This month at a glance"); shot("24-home-greeting")
-        tap("More")
+        direct = null; settle(); waitText("Available money"); shot("24-home-greeting")
+        compose.onNodeWithContentDescription("More: plan, rules and settings").performClick(); settle()
         // Switch to dark from the Appearance page and revisit the main tabs.
-        scrollTap("Appearance & name"); waitText("Follow phone"); tap("Dark"); shot("25-appearance-dark"); back()
-        tap("Home"); waitText("Where the money went"); shot("26-dashboard-dark")
-        show { com.prash.kosh.ui.screens.InsightsScreen(main, {}) }; waitText("Recurring expense ratio"); shot("27-insights-dark")
+        scrollTap("Appearance & name"); waitText("Follow phone"); tap("Dark"); shot("25-appearance-dark"); back(); systemBack()
+        waitText("Available money"); shot("26-dashboard-dark")
+        tap("Insights"); waitText("Net savings"); shot("27-insights-dark")
     }
 }

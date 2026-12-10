@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { useApp, useDb, go } from '../app'
+import { useApp, useDb, go, useHide } from '../app'
+import { liquidityOf, cardProfiles } from '../metrics'
+import { CardDetails } from '../intel'
 import type { LocalDb, Row } from '../db'
 import { firstKeptMonth, istMonth } from '../db'
 import {
@@ -108,6 +110,8 @@ export function Accounts({ arg }: { arg?: string }) {
   const db = useDb(); const f = flows(db)
   const [edit, setEdit] = useState<Partial<Account> | null>(null)
   const [fix, setFix] = useState<Account | null>(null)
+  const { hide } = useHide(); const m = (p: number) => hide ? '₹ ••••' : money(p); const liq = liquidityOf(db)
+  const [card, setCard] = useState<Account | null>(null); const profs = cardProfiles(db)
   if (arg) {
     const a = db.get<Account>('accounts', arg)
     if (!a) return <Page title="Account"><Empty>Not found.</Empty></Page>
@@ -120,9 +124,11 @@ export function Accounts({ arg }: { arg?: string }) {
   const list = accounts(db); const cards = debitCards(db)
   return <Page title="Accounts" actions={<button className="primary" onClick={() => setEdit({ kind: 'BANK', openingBalancePaise: 0 })}>+ Add account</button>}>
     <p className="muted">Balances = opening balance + money in − money out from saved transactions. Transfers (ATM withdrawals, card bill payments) move money between accounts and are not spending or income.</p>
+    <div className="stats"><Stat label="Available money" value={m(liq.available)} tone="pos" /><Stat label="In banks" value={m(liq.bank)} /><Stat label="Cash & wallets" value={m(liq.cash + liq.wallet)} /><Stat label="Credit cards owed (not subtracted)" value={m(liq.cardOutstanding)} tone="neg" /></div>
     <Card><table className="tbl"><thead><tr><th>Account</th><th>Type</th><th className="r">Balance / owed</th><th /></tr></thead>
       <tbody>{list.map(a => <tr key={a.uid}><td><a href={'#/accounts/' + a.uid}>{a.name}</a></td><td>{({ BANK: 'Bank', CARD: 'Credit card', CASH: 'Cash', WALLET: 'Wallet' } as any)[a.kind] ?? a.kind}</td>
-        <td className="r">{a.kind === 'CARD' ? `${money(-balanceOf(a, f))} owed` : money(balanceOf(a, f))}</td><td className="r nowrap"><button onClick={() => setFix(a)}>Correct balance</button> <button className="link" onClick={() => setEdit(a)}>Edit</button></td></tr>)}</tbody></table></Card>
+        <td className="r">{a.kind === 'CARD' ? `${m(-balanceOf(a, f))} owed` : m(balanceOf(a, f))}</td><td className="r nowrap">{a.kind === 'CARD' && <><button onClick={() => setCard(a)}>Card details</button> </>}<button onClick={() => setFix(a)}>Correct balance</button> <button className="link" onClick={() => setEdit(a)}>Edit</button></td></tr>)}</tbody></table>
+      {list.some(a => a.kind === 'CARD') && <p className="muted">{list.filter(a => a.kind === 'CARD').map(a => { const p = profs.get(a.uid); return `${a.name}: ${p?.creditLimitPaise ? 'limit ' + m(p.creditLimitPaise) : 'no limit entered'}${p?.dueDate ? ' · due ' + fmtDay(fromIstDate(p.dueDate)) + (p.totalDuePaise ? ' (' + m(p.totalDuePaise) + ')' : '') : ''}` }).join(' · ')}</p>}</Card>
     <Card title="Debit cards" actions={<button onClick={() => setEdit({ kind: 'WALLET', bank: 'debit:', openingBalancePaise: 0 })}>+ Add debit card</button>}>
       {cards.length ? <table className="tbl"><tbody>{cards.map(c => { const l = debitCardLink(db, c); return <tr key={c.uid}><td>{c.name}</td>
         <td>{l ? <>spends are charged to <b>{l.name}</b></> : <span className="err">not linked to a bank account</span>}</td><td className="r"><button className="link" onClick={() => setEdit(c)}>Edit</button></td></tr> })}</tbody></table>
@@ -130,6 +136,7 @@ export function Accounts({ arg }: { arg?: string }) {
     </Card>
     {edit && <AccountEditor a={edit} onClose={() => setEdit(null)} />}
     {fix && <BalanceFixer a={fix} onClose={() => setFix(null)} />}
+    {card && <CardDetails a={card} onClose={() => setCard(null)} />}
   </Page>
 }
 /**

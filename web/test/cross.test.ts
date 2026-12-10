@@ -27,8 +27,12 @@ describe.runIf(process.env.KOSH_CROSS === 'web')('phone <-> web', () => {
     db.put('transaction_splits', { transactionId: id, categoryId: 'shopping.clothing', amountPaise: 1000000 })
     db.put('transaction_splits', { transactionId: id, categoryId: 'food.restaurants', amountPaise: 234500 })
     db.put('budgets', { categoryId: 'food', monthlyLimitPaise: 500000, rollover: 0, startMonth: '2026-01' })
-    // Kosh 2.0: the phone wrote schema 5; the web's shared bills, tax sections, attachments and a loan reach it.
-    await db.readSchema(store); expect(db.state.remoteSchema).toBe(5)
+    // Kosh 2.0/2.1: the phone wrote schema 6; the web's shared bills, tax sections, attachments, a loan,
+    // card details and shared preferences reach it.
+    await db.readSchema(store); expect(db.state.remoteSchema).toBe(6)
+    db.put('card_profiles', { accountId: acct.uid, creditLimitPaise: 20000000, statementDay: 5, dueDay: 25, statementDate: null, statementBalancePaise: null, totalDuePaise: 4500000, minDuePaise: 225000, dueDate: '2026-12-25', updatedAt: Date.now() })
+    db.put('user_prefs', { key: 'smallTicketPaise', value: '30000' })
+    db.put('category_profiles', { categoryId: 'shopping', spendClass: 'DISCRETIONARY' })
     const g = db.put('shared_groups', { name: 'Goa trip', members: 'You|Ravi', archived: 0, createdAt: Date.now() })
     db.put('shared_entries', { groupId: g, dateMillis: Date.now(), description: 'Hotel', paidBy: 'You', amountPaise: 600000, shares: JSON.stringify({ You: 300000, Ravi: 300000 }), isSettlement: 0, settleTo: null, transactionId: id, createdAt: Date.now() })
     db.put('category_tax', { categoryId: 'shopping.clothing', section: '80G' })

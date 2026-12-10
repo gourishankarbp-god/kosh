@@ -49,6 +49,9 @@ class AndroidSyncState(private val context: Context) : SyncState {
     override var uploadedDocs: Set<String>
         get() = p.getStringSet("docs", emptySet()) ?: emptySet()
         set(v) = p.edit { putStringSet("docs", v) }
+    /** Schema this device last re-read the remote files with; 0 until its first sync on 2.1 (then SyncEngine.SCHEMA). */
+    override var schemaSeen: Int
+        get() = p.getInt("schema_seen", 0); set(v) = p.edit { putInt("schema_seen", v) }
 
     override var schemaMarked: Int
         get() = p.getInt("schema", 0); set(v) = p.edit { putInt("schema", v) }
