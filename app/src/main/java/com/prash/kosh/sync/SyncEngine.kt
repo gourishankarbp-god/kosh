@@ -42,6 +42,8 @@ interface SyncState {
     var hlcCounter: Int
     var key: ByteArray?
     var uploadedDocs: Set<String>
+    /** Highest table schema this device has read the remote files with (see SyncEngine.SCHEMA). */
+    var schemaSeen: Int
 }
 
 class MemorySyncState(override var deviceId: String = "a-" + UUID.randomUUID().toString().take(8)) : SyncState {
@@ -51,6 +53,7 @@ class MemorySyncState(override var deviceId: String = "a-" + UUID.randomUUID().t
     override var hlcCounter = 0
     override var key: ByteArray? = null
     override var uploadedDocs: Set<String> = emptySet()
+    override var schemaSeen = SyncEngine.SCHEMA
 }
 
 /**
@@ -90,8 +93,12 @@ class SyncEngine(
             "goal_contributions" to mapOf("goalId" to "savings_goals"),
             "recurring_rules" to mapOf("accountId" to "accounts"),
             "documents" to mapOf("investmentId" to "investments"),
+            "card_profiles" to mapOf("accountId" to "accounts"),
         )
-        private val STRING_KEYED = setOf("categories", "merchants", "budgets", "archive_index")
+        private val STRING_KEYED = setOf("categories", "merchants", "budgets", "archive_index", "category_profiles", "user_prefs")
+        /** Bumped when synced tables are added. A device that has not yet read files with this schema re-reads them once
+         *  (applying is idempotent), so records written for tables it used to skip are not missed after an upgrade. */
+        const val SCHEMA = 5
         private val OPS = Regex("""^ops-([A-Za-z0-9-]+)-(\d{10})\.kosh$""")
         val IST: ZoneId = ZoneId.of("Asia/Kolkata")
     }
@@ -302,6 +309,10 @@ class SyncEngine(
         val byDevice = ops.filter { it.first != state.deviceId }.groupBy({ it.first }, { it.second to it.third })
         var cursors = state.cursors.toMutableMap()
         var applied = 0
+        // First sync after an upgrade that added tables: read everything again from the snapshot and op files.
+        // The snapshot's cursors are not trusted then: an older app may have written it without the new tables.
+        val resetting = state.schemaSeen < SCHEMA
+        if (resetting) cursors = mutableMapOf()
 
         // Use a snapshot when this device is new or has fallen behind files that were already tidied away.
         val behind = byDevice.any { (dev, files) -> files.minOf { it.first } > (cursors[dev] ?: 0) + 1 }
@@ -309,7 +320,7 @@ class SyncEngine(
             store.list("snap-").maxByOrNull { it.name }?.let { snap ->
                 val body = json.parseToJsonElement(String(SyncCrypto.decrypt(key(), store.download(snap.id)))).jsonObject
                 applied += apply(body["records"]!!.jsonArray)
-                body["cursors"]?.jsonObject?.forEach { (dev, v) -> if (dev != state.deviceId) cursors[dev] = maxOf(cursors[dev] ?: 0, v.jsonPrimitive.long) }
+                if (!resetting) body["cursors"]?.jsonObject?.forEach { (dev, v) -> if (dev != state.deviceId) cursors[dev] = maxOf(cursors[dev] ?: 0, v.jsonPrimitive.long) }
             }
         }
         for ((dev, files) in byDevice) {
@@ -322,6 +333,7 @@ class SyncEngine(
             }
         }
         state.cursors = cursors
+        if (resetting) state.schemaSeen = SCHEMA
         saveClock()
         return applied
     }

@@ -1,10 +1,10 @@
-import { complete, REFS, STRING_KEYED, TABLES, TABLE_ORDER } from './schema'
+import { complete, REFS, SCHEMA, STRING_KEYED, TABLES, TABLE_ORDER } from './schema'
 import { b64, decryptJson, deriveKey, encryptJson, Hlc, CHECK_TEXT, unb64, WrongPassphrase, decrypt, encrypt } from './crypto'
 import type { RemoteStore } from './remote'
 
 export type Row = Record<string, any> & { uid: string }
 export type Rec = { v: string; r: Record<string, any> | null }
-type State = { deviceId: string; seq: number; cursors: Record<string, number>; hlcM: number; hlcC: number; key?: CryptoKey; lastSyncAt?: number }
+type State = { deviceId: string; seq: number; cursors: Record<string, number>; hlcM: number; hlcC: number; key?: CryptoKey; lastSyncAt?: number; schema?: number }
 
 export interface Persist {
   load(): Promise<{ recs: [string, Rec][]; state?: State; outbox?: string[] }>
@@ -176,7 +176,10 @@ export class LocalDb {
       .filter((x): x is NonNullable<typeof x> => !!x && x.dev !== this.state.deviceId)
     const byDev = new Map<string, typeof files>()
     files.forEach(x => { if (!byDev.has(x.dev)) byDev.set(x.dev, []); byDev.get(x.dev)!.push(x) })
-    const cursors = { ...this.state.cursors }
+    // First sync after an upgrade that added tables: read every remaining file again, ignoring the snapshot's
+    // cursors (an older app may have written it without the new tables). Applying is idempotent.
+    const resetting = (this.state.schema ?? 4) < SCHEMA
+    const cursors: Record<string, number> = resetting ? {} : { ...this.state.cursors }
     let applied = 0
     const behind = [...byDev.entries()].some(([d, l]) => Math.min(...l.map(x => x.seq)) > (cursors[d] ?? 0) + 1)
     if (Object.keys(cursors).length === 0 || behind) {
@@ -185,7 +188,7 @@ export class LocalDb {
       if (snap) {
         const body = await decryptJson(this.key, await store.download(snap.id))
         applied += this.apply(body.records)
-        for (const [d, s] of Object.entries<number>(body.cursors ?? {})) if (d !== this.state.deviceId) cursors[d] = Math.max(cursors[d] ?? 0, s)
+        if (!resetting) for (const [d, s] of Object.entries<number>(body.cursors ?? {})) if (d !== this.state.deviceId) cursors[d] = Math.max(cursors[d] ?? 0, s)
       }
     }
     for (const [dev, list] of byDev) {
@@ -197,6 +200,7 @@ export class LocalDb {
       }
     }
     this.state.cursors = cursors
+    this.state.schema = SCHEMA
     this.state.lastSyncAt = Date.now()
     await this.flush(); this.changed()
     return applied

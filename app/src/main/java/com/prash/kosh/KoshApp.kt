@@ -32,6 +32,10 @@ open class KoshApp : Application() {
     val userName by lazy { mutableStateOf(settings.userName) }
     fun setUserName(name: String) { settings.userName = name; userName.value = name.trim() }
 
+    /** Privacy toggle (eye icon on Home). */
+    val hideAmounts by lazy { mutableStateOf(settings.hideAmounts) }
+    fun setHideAmounts(v: Boolean) { settings.hideAmounts = v; hideAmounts.value = v }
+
     fun setThemeMode(mode: String) {
         settings.themeMode = mode
         themeMode.value = mode

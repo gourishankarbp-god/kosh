@@ -342,3 +342,45 @@ data class AccountFlow(val accountId: Long, val inflow: Long, val outflow: Long)
 data class CategorySpend(val categoryId: String?, val total: Long)
 data class InvestmentTotal(val investmentId: Long, val contributed: Long, val withdrawn: Long, val lastContribution: Long?, val count: Int)
 data class AccountBalance(val accountId: Long, val net: Long, val inflow: Long, val outflow: Long)
+
+/*
+ * Kosh 2.0 (Room v5). These are NEW tables only: older app versions skip unknown sync tables safely,
+ * whereas new columns on existing synced tables would break them. Mirrored in web/src/schema.ts.
+ */
+
+/**
+ * Credit-card details the owner enters: limit, statement day and the latest statement's figures.
+ * Missing values mean "unknown" and are never inferred. Outstanding (from transactions), statement balance,
+ * total amount due and minimum amount due are kept separate. Several rows for one card: the newest updatedAt wins.
+ */
+@Serializable
+@Entity(tableName = "card_profiles", indices = [Index("accountId")])
+data class CardProfileEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val accountId: Long,
+    val creditLimitPaise: Long? = null,
+    val statementDay: Int? = null,
+    val dueDay: Int? = null,
+    val statementDate: String? = null,      // yyyy-MM-dd of the latest statement entered
+    val statementBalancePaise: Long? = null,
+    val totalDuePaise: Long? = null,
+    val minDuePaise: Long? = null,
+    val dueDate: String? = null,            // yyyy-MM-dd
+    val updatedAt: Long,
+)
+
+/** Essential / discretionary classification of an expense category (spec §3.2). A child inherits its parent's class. */
+@Serializable
+@Entity(tableName = "category_profiles")
+data class CategoryProfileEntity(
+    @PrimaryKey val categoryId: String,
+    val spendClass: String,                 // ESSENTIAL or DISCRETIONARY
+)
+
+/** Settings both apps must agree on (small-ticket threshold, night window, essential monthly spend…). */
+@Serializable
+@Entity(tableName = "user_prefs")
+data class UserPrefEntity(
+    @PrimaryKey val key: String,
+    val value: String,
+)

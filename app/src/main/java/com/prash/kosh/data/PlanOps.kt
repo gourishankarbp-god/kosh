@@ -195,6 +195,16 @@ suspend fun Repository.upcoming(today: LocalDate, horizonDays: Long = 30): List<
         if (!due.isAfter(limit)) out += DueItem("i${i.id}", if (i.kind in setOf("LIC", "INSURANCE", "BOND", "RD")) i.kind else "OTHER", i.id,
             i.name, i.installmentPaise ?: 0, due)
     }
+    // Credit-card bills the owner entered (2.0), until payments into the card since the statement cover the amount due.
+    val names = db.accounts().all().associate { it.id to it.name }
+    for (c in latestCards(db.profiles().allCards()).values) {
+        val due = c.dueDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: continue
+        val amount = c.totalDuePaise?.takeIf { it > 0 } ?: continue
+        if (due.isAfter(limit) || due.isBefore(today.minusDays(30))) continue
+        val since = (c.statementDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: due.minusDays(30)).noonMillis() - 12 * 3_600_000L
+        val paid = db.transactions().countedBetween(since, System.currentTimeMillis()).filter { it.type == "TRANSFER" && it.toAccountId == c.accountId }.sumOf { it.amountPaise }
+        if (paid < amount) out += DueItem("c${c.accountId}", "CARD", c.accountId, "${names[c.accountId] ?: "Card"} bill", amount - paid, due)
+    }
     return out.sortedBy { it.dueDate }
 }
 

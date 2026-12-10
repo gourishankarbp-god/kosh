@@ -1,0 +1,1658 @@
+{
+  "summary": {
+    "income": 8500000,
+    "grossExpense": 3262900,
+    "refunds": 50000,
+    "netExpense": 3212900,
+    "invested": 350000,
+    "transfers": 1700000,
+    "netSavings": 5287100,
+    "savingsRate": 62,
+    "count": 14,
+    "archivedMonths": 0
+  },
+  "summaryPrevious": {
+    "income": 8500000,
+    "grossExpense": 2719900,
+    "refunds": 0,
+    "netExpense": 2719900,
+    "invested": 0,
+    "transfers": 0,
+    "netSavings": 5780100,
+    "savingsRate": 68,
+    "count": 6,
+    "archivedMonths": 0
+  },
+  "summaryWithArchive": {
+    "income": 25000000,
+    "grossExpense": 9157800,
+    "refunds": 50000,
+    "netExpense": 9107800,
+    "invested": 700000,
+    "transfers": 1700000,
+    "netSavings": 15892200,
+    "savingsRate": 64,
+    "count": 22,
+    "archivedMonths": 1
+  },
+  "behaviour": {
+    "days": 20,
+    "dailyAverage": 160645,
+    "weeklyAverage": 1124515,
+    "weekday": {
+      "total": 2915900,
+      "count": 6
+    },
+    "weekend": {
+      "total": 347000,
+      "count": 3
+    },
+    "night": {
+      "total": 80000,
+      "count": 2
+    },
+    "bands": {
+      "morning": 2755000,
+      "afternoon": 303000,
+      "evening": 124900,
+      "night": 80000
+    },
+    "smallTicket": {
+      "total": 36000,
+      "count": 3
+    },
+    "count": 9,
+    "averageValue": 356989,
+    "medianValue": 62000,
+    "largest": {
+      "amountPaise": 2500000,
+      "merchant": "Landlord",
+      "id": "n02"
+    },
+    "topMerchants": [
+      [
+        "Landlord",
+        2500000
+      ],
+      [
+        "Amazon",
+        300000
+      ],
+      [
+        "DMart",
+        240000
+      ]
+    ],
+    "merchantConcentration": 93,
+    "topCategories": [
+      [
+        "housing",
+        2500000
+      ],
+      [
+        "food",
+        465000
+      ],
+      [
+        "shopping",
+        200000
+      ]
+    ],
+    "categoryConcentration": 97,
+    "refundRatio": 2,
+    "volatility": 332,
+    "fixed": 2579900,
+    "variable": 683000
+  },
+  "behaviourNightWindow": {
+    "days": 20,
+    "dailyAverage": 160645,
+    "weeklyAverage": 1124515,
+    "weekday": {
+      "total": 2915900,
+      "count": 6
+    },
+    "weekend": {
+      "total": 347000,
+      "count": 3
+    },
+    "night": {
+      "total": 45000,
+      "count": 1
+    },
+    "bands": {
+      "morning": 2755000,
+      "afternoon": 303000,
+      "evening": 124900,
+      "night": 80000
+    },
+    "smallTicket": {
+      "total": 81000,
+      "count": 4
+    },
+    "count": 9,
+    "averageValue": 356989,
+    "medianValue": 62000,
+    "largest": {
+      "amountPaise": 2500000,
+      "merchant": "Landlord",
+      "id": "n02"
+    },
+    "topMerchants": [
+      [
+        "Landlord",
+        2500000
+      ],
+      [
+        "Amazon",
+        300000
+      ],
+      [
+        "DMart",
+        240000
+      ]
+    ],
+    "merchantConcentration": 93,
+    "topCategories": [
+      [
+        "housing",
+        2500000
+      ],
+      [
+        "food",
+        465000
+      ],
+      [
+        "shopping",
+        200000
+      ]
+    ],
+    "categoryConcentration": 97,
+    "refundRatio": 2,
+    "volatility": 332,
+    "fixed": 2579900,
+    "variable": 683000
+  },
+  "byTopCategory": [
+    [
+      "housing",
+      2500000
+    ],
+    [
+      "food",
+      465000
+    ],
+    [
+      "shopping",
+      200000
+    ],
+    [
+      "bills",
+      79900
+    ],
+    [
+      "transport",
+      18000
+    ]
+  ],
+  "daily": [
+    [
+      "2026-11-01",
+      0
+    ],
+    [
+      "2026-11-02",
+      2500000
+    ],
+    [
+      "2026-11-03",
+      79900
+    ],
+    [
+      "2026-11-04",
+      0
+    ],
+    [
+      "2026-11-05",
+      0
+    ],
+    [
+      "2026-11-06",
+      0
+    ],
+    [
+      "2026-11-07",
+      45000
+    ],
+    [
+      "2026-11-08",
+      62000
+    ],
+    [
+      "2026-11-09",
+      0
+    ],
+    [
+      "2026-11-10",
+      15000
+    ],
+    [
+      "2026-11-11",
+      3000
+    ],
+    [
+      "2026-11-12",
+      300000
+    ],
+    [
+      "2026-11-13",
+      0
+    ],
+    [
+      "2026-11-14",
+      240000
+    ],
+    [
+      "2026-11-15",
+      0
+    ],
+    [
+      "2026-11-16",
+      0
+    ],
+    [
+      "2026-11-17",
+      0
+    ],
+    [
+      "2026-11-18",
+      0
+    ],
+    [
+      "2026-11-19",
+      18000
+    ],
+    [
+      "2026-11-20",
+      0
+    ]
+  ],
+  "budget": {
+    "available": 850000,
+    "spent": 762900,
+    "remaining": 87100,
+    "utilisation": 90,
+    "daysLeft": 11,
+    "safeDaily": 7918,
+    "projected": 1144350,
+    "overrunLikely": true,
+    "approaching": [
+      "bills"
+    ],
+    "over": [
+      "food"
+    ],
+    "adherence": 75
+  },
+  "budgetMonthOver": {
+    "available": 850000,
+    "spent": 762900,
+    "remaining": 87100,
+    "utilisation": 90,
+    "daysLeft": 0,
+    "safeDaily": null,
+    "projected": 762900,
+    "overrunLikely": false,
+    "approaching": [
+      "bills"
+    ],
+    "over": [
+      "food"
+    ],
+    "adherence": 75
+  },
+  "budgetBeforeStart": {
+    "available": 850000,
+    "spent": 762900,
+    "remaining": 87100,
+    "utilisation": 90,
+    "daysLeft": 30,
+    "safeDaily": 2903,
+    "projected": null,
+    "overrunLikely": false,
+    "approaching": [
+      "bills"
+    ],
+    "over": [
+      "food"
+    ],
+    "adherence": 75
+  },
+  "liquidity": {
+    "bank": 6200000,
+    "cash": 300000,
+    "wallet": 50000,
+    "available": 6550000,
+    "cardOutstanding": 1850000
+  },
+  "comparable": [
+    {
+      "start": "2026-10-01",
+      "end": "2026-10-20"
+    },
+    {
+      "start": "2026-10-01",
+      "end": "2026-10-31"
+    },
+    {
+      "start": "2026-06-01",
+      "end": "2026-08-31"
+    },
+    {
+      "start": "2026-02-01",
+      "end": "2026-02-28"
+    },
+    {
+      "start": "2026-02-01",
+      "end": "2026-02-28"
+    },
+    {
+      "start": "2026-11-03",
+      "end": "2026-11-09"
+    },
+    {
+      "start": "2025-12-01",
+      "end": "2025-12-31"
+    },
+    {
+      "start": "2025-04-01",
+      "end": "2026-03-31"
+    },
+    {
+      "start": "2024-12-01",
+      "end": "2025-11-30"
+    }
+  ],
+  "fy": [
+    {
+      "start": "2025-04-01",
+      "end": "2026-03-31"
+    },
+    {
+      "start": "2026-04-01",
+      "end": "2027-03-31"
+    },
+    {
+      "start": "2026-04-01",
+      "end": "2027-03-31"
+    }
+  ],
+  "elapsed": [
+    20,
+    0,
+    30
+  ],
+  "remaining": [
+    11,
+    30,
+    0
+  ],
+  "findings": [
+    {
+      "kind": "CATEGORY_UP",
+      "categoryId": "food",
+      "cur": 465000,
+      "prev": 140000,
+      "pct": 232
+    },
+    {
+      "kind": "SAVINGS_RATE",
+      "cur": 62,
+      "prev": 68
+    }
+  ],
+  "rounding": [
+    3,
+    -3,
+    2,
+    -2,
+    0,
+    1,
+    0,
+    123457
+  ],
+  "percent": [
+    33,
+    67,
+    null,
+    null,
+    80,
+    100
+  ],
+  "change": [
+    50,
+    -50,
+    -88,
+    -113,
+    null,
+    -100
+  ],
+  "cards": [
+    {
+      "accountId": "hsbc",
+      "outstanding": 1850000,
+      "limit": 10000000,
+      "available": 8150000,
+      "utilisation": 19,
+      "spend": 362000,
+      "payments": 1200000,
+      "refunds": 50000,
+      "fees": 0,
+      "interest": 0,
+      "statementBalance": 1700000,
+      "totalDue": 1700000,
+      "minDue": 85000,
+      "dueDate": "2026-11-25",
+      "daysToDue": 5,
+      "dueSoon": true,
+      "topCategories": [
+        [
+          "shopping",
+          200000
+        ],
+        [
+          "food",
+          162000
+        ]
+      ]
+    },
+    {
+      "accountId": "rbl",
+      "outstanding": 500000,
+      "limit": null,
+      "available": null,
+      "utilisation": null,
+      "spend": 0,
+      "payments": 0,
+      "refunds": 0,
+      "fees": 0,
+      "interest": 0,
+      "statementBalance": null,
+      "totalDue": null,
+      "minDue": null,
+      "dueDate": null,
+      "daysToDue": null,
+      "dueSoon": false,
+      "topCategories": []
+    }
+  ],
+  "cardsUtilisation": {
+    "utilisation": 19,
+    "withLimit": 1,
+    "withoutLimit": 1,
+    "outstanding": 1850000,
+    "limit": 10000000
+  },
+  "recurring": {
+    "activeCount": 4,
+    "monthlyExpense": 2919900,
+    "annualExpense": 35038800,
+    "monthlyIncome": 8500000,
+    "burden": 34,
+    "changes": [
+      {
+        "ruleId": "r-jio",
+        "expected": 69900,
+        "last": 79900,
+        "pct": 14
+      }
+    ]
+  },
+  "candidates": [
+    {
+      "merchant": "Netflix",
+      "typical": 64900,
+      "months": 4,
+      "lastDate": "2026-11-16",
+      "possibleDuplicate": true
+    }
+  ],
+  "cashFlow": [
+    {
+      "month": "2026-08",
+      "income": 8000000,
+      "refunds": 0,
+      "expense": 3000000,
+      "invested": 350000,
+      "net": 4650000,
+      "archived": true
+    },
+    {
+      "month": "2026-09",
+      "income": 0,
+      "refunds": 0,
+      "expense": 0,
+      "invested": 0,
+      "net": 0,
+      "archived": false
+    },
+    {
+      "month": "2026-10",
+      "income": 8500000,
+      "refunds": 0,
+      "expense": 2894900,
+      "invested": 0,
+      "net": 5605100,
+      "archived": false
+    },
+    {
+      "month": "2026-11",
+      "income": 8500000,
+      "refunds": 50000,
+      "expense": 3262900,
+      "invested": 350000,
+      "net": 4937100,
+      "archived": false
+    }
+  ],
+  "cashMoves": {
+    "withdrawn": 500000,
+    "deposited": 0,
+    "spent": 3000
+  },
+  "forecast": {
+    "start": 6550000,
+    "days": 30,
+    "knownOut": 5839900,
+    "expectedIn": 8500000,
+    "variable": 332670,
+    "dailyVariable": 11089,
+    "endWithoutIncome": 377430,
+    "endWithIncome": 8877430,
+    "lowest": 4218021,
+    "lowestDate": "2026-11-30",
+    "events": [
+      {
+        "date": "2026-11-20",
+        "label": "Overdue bill",
+        "amountPaise": 10000,
+        "income": false
+      },
+      {
+        "date": "2026-11-24",
+        "label": "Union Bank RD",
+        "amountPaise": 500000,
+        "income": false
+      },
+      {
+        "date": "2026-11-25",
+        "label": "HSBC card due",
+        "amountPaise": 1700000,
+        "income": false
+      },
+      {
+        "date": "2026-12-01",
+        "label": "Salary",
+        "amountPaise": 8500000,
+        "income": true
+      },
+      {
+        "date": "2026-12-02",
+        "label": "Rent",
+        "amountPaise": 2500000,
+        "income": false
+      },
+      {
+        "date": "2026-12-03",
+        "label": "Jio",
+        "amountPaise": 69900,
+        "income": false
+      },
+      {
+        "date": "2026-12-09",
+        "label": "LIC premium",
+        "amountPaise": 1050000,
+        "income": false
+      },
+      {
+        "date": "2026-12-15",
+        "label": "Overdue bill",
+        "amountPaise": 10000,
+        "income": false
+      }
+    ],
+    "series": [
+      [
+        "2026-11-20",
+        6528911
+      ],
+      [
+        "2026-11-21",
+        6517822
+      ],
+      [
+        "2026-11-22",
+        6506733
+      ],
+      [
+        "2026-11-23",
+        6495644
+      ],
+      [
+        "2026-11-24",
+        5984555
+      ],
+      [
+        "2026-11-25",
+        4273466
+      ],
+      [
+        "2026-11-26",
+        4262377
+      ],
+      [
+        "2026-11-27",
+        4251288
+      ],
+      [
+        "2026-11-28",
+        4240199
+      ],
+      [
+        "2026-11-29",
+        4229110
+      ],
+      [
+        "2026-11-30",
+        4218021
+      ],
+      [
+        "2026-12-01",
+        12706932
+      ],
+      [
+        "2026-12-02",
+        10195843
+      ],
+      [
+        "2026-12-03",
+        10114854
+      ],
+      [
+        "2026-12-04",
+        10103765
+      ],
+      [
+        "2026-12-05",
+        10092676
+      ],
+      [
+        "2026-12-06",
+        10081587
+      ],
+      [
+        "2026-12-07",
+        10070498
+      ],
+      [
+        "2026-12-08",
+        10059409
+      ],
+      [
+        "2026-12-09",
+        8998320
+      ],
+      [
+        "2026-12-10",
+        8987231
+      ],
+      [
+        "2026-12-11",
+        8976142
+      ],
+      [
+        "2026-12-12",
+        8965053
+      ],
+      [
+        "2026-12-13",
+        8953964
+      ],
+      [
+        "2026-12-14",
+        8942875
+      ],
+      [
+        "2026-12-15",
+        8921786
+      ],
+      [
+        "2026-12-16",
+        8910697
+      ],
+      [
+        "2026-12-17",
+        8899608
+      ],
+      [
+        "2026-12-18",
+        8888519
+      ],
+      [
+        "2026-12-19",
+        8877430
+      ]
+    ]
+  },
+  "goals": [
+    {
+      "saved": 3500000,
+      "remaining": 6500000,
+      "pct": 35,
+      "requiredMonthly": 928571,
+      "monthlyPace": 500000,
+      "projectedDate": "2027-12-20",
+      "onTrack": false
+    },
+    {
+      "saved": 500000,
+      "remaining": 0,
+      "pct": 100,
+      "requiredMonthly": null,
+      "monthlyPace": 0,
+      "projectedDate": "2026-11-20",
+      "onTrack": null
+    }
+  ],
+  "classes": {
+    "essential": 2937900,
+    "discretionary": 307000,
+    "unclassified": 18000
+  },
+  "quality": {
+    "bySource": [
+      [
+        "MANUAL",
+        16
+      ],
+      [
+        "SMS",
+        7
+      ],
+      [
+        "IMPORT",
+        1
+      ],
+      [
+        "NOTIFICATION",
+        1
+      ]
+    ],
+    "confidence": {
+      "high": 4,
+      "check": 4,
+      "low": 1
+    },
+    "pending": 1,
+    "review": 1,
+    "duplicates": 0,
+    "uncategorised": 0,
+    "unknownMerchant": 0,
+    "unmatchedRefunds": 0,
+    "missingAccount": 0,
+    "total": 25
+  },
+  "health": [
+    {
+      "score": 70,
+      "components": [
+        {
+          "key": "savings",
+          "weight": 25,
+          "score": 100,
+          "detail": "Savings rate 62%"
+        },
+        {
+          "key": "budgets",
+          "weight": 20,
+          "score": 75,
+          "detail": "75% of budgets within limit"
+        },
+        {
+          "key": "emergency",
+          "weight": 20,
+          "score": 22,
+          "detail": "Available money covers 22% of the emergency fund"
+        },
+        {
+          "key": "debt",
+          "weight": 15,
+          "score": 89,
+          "detail": "Card utilisation 19%"
+        },
+        {
+          "key": "recurring",
+          "weight": 10,
+          "score": 65,
+          "detail": "Recurring payments take 34% of income"
+        },
+        {
+          "key": "stability",
+          "weight": 10,
+          "score": 53,
+          "detail": "Day-to-day variation 120%"
+        }
+      ],
+      "coveredWeight": 100
+    },
+    {
+      "score": null,
+      "components": [
+        {
+          "key": "savings",
+          "weight": 25,
+          "score": null,
+          "detail": "No income in this period"
+        },
+        {
+          "key": "budgets",
+          "weight": 20,
+          "score": null,
+          "detail": "No budgets set"
+        },
+        {
+          "key": "emergency",
+          "weight": 20,
+          "score": null,
+          "detail": "Set essential monthly spending and an emergency-fund goal"
+        },
+        {
+          "key": "debt",
+          "weight": 15,
+          "score": null,
+          "detail": "Add credit limits to your cards"
+        },
+        {
+          "key": "recurring",
+          "weight": 10,
+          "score": null,
+          "detail": "No income to compare with"
+        },
+        {
+          "key": "stability",
+          "weight": 10,
+          "score": 53,
+          "detail": "Day-to-day variation 120%"
+        }
+      ],
+      "coveredWeight": 10
+    },
+    {
+      "score": 11,
+      "components": [
+        {
+          "key": "savings",
+          "weight": 25,
+          "score": 0,
+          "detail": "Savings rate -5%"
+        },
+        {
+          "key": "budgets",
+          "weight": 20,
+          "score": 40,
+          "detail": "40% of budgets within limit"
+        },
+        {
+          "key": "emergency",
+          "weight": 20,
+          "score": null,
+          "detail": "Set essential monthly spending and an emergency-fund goal"
+        },
+        {
+          "key": "debt",
+          "weight": 15,
+          "score": 0,
+          "detail": "Card utilisation 95%"
+        },
+        {
+          "key": "recurring",
+          "weight": 10,
+          "score": 0,
+          "detail": "Recurring payments take 70% of income"
+        },
+        {
+          "key": "stability",
+          "weight": 10,
+          "score": null,
+          "detail": "Not enough spending days"
+        }
+      ],
+      "coveredWeight": 70
+    }
+  ],
+  "occurrences": [
+    "2026-02-28",
+    "2026-07-31",
+    "2027-03-09",
+    "2026-12-15",
+    null,
+    "2025-02-28"
+  ],
+  "agents": [
+    {
+      "agent": "BUDGET",
+      "kind": "OVERRUN_LIKELY",
+      "severity": 3,
+      "impact": 294350,
+      "ref": null,
+      "values": [
+        1144350,
+        850000
+      ]
+    },
+    {
+      "agent": "BUDGET",
+      "kind": "OVER",
+      "severity": 3,
+      "impact": 65000,
+      "ref": "food",
+      "values": [
+        465000,
+        400000
+      ]
+    },
+    {
+      "agent": "SAVINGS",
+      "kind": "GOAL_BEHIND",
+      "severity": 2,
+      "impact": 6500000,
+      "ref": "Europe trip",
+      "values": [
+        928571,
+        500000,
+        6500000
+      ]
+    },
+    {
+      "agent": "CARDS",
+      "kind": "DUE_SOON",
+      "severity": 2,
+      "impact": 1700000,
+      "ref": "hsbc",
+      "values": [
+        1700000,
+        5
+      ]
+    },
+    {
+      "agent": "SPENDING",
+      "kind": "CATEGORY_UP",
+      "severity": 2,
+      "impact": 325000,
+      "ref": "food",
+      "values": [
+        465000,
+        140000,
+        232
+      ]
+    },
+    {
+      "agent": "ANOMALY",
+      "kind": "UNUSUAL_AMOUNT",
+      "severity": 2,
+      "impact": 120000,
+      "ref": "z4",
+      "values": [
+        150000,
+        30000,
+        90
+      ]
+    },
+    {
+      "agent": "TRANSACTIONS",
+      "kind": "REVIEW_WAITING",
+      "severity": 2,
+      "impact": 111900,
+      "ref": null,
+      "values": [
+        2,
+        111900
+      ]
+    },
+    {
+      "agent": "SUBSCRIPTIONS",
+      "kind": "POSSIBLE_DUPLICATE",
+      "severity": 2,
+      "impact": 64900,
+      "ref": "Netflix",
+      "values": [
+        64900,
+        4
+      ]
+    },
+    {
+      "agent": "BUDGET",
+      "kind": "APPROACHING",
+      "severity": 2,
+      "impact": 20100,
+      "ref": "bills",
+      "values": [
+        80,
+        20100
+      ]
+    },
+    {
+      "agent": "SUBSCRIPTIONS",
+      "kind": "AMOUNT_CHANGED",
+      "severity": 2,
+      "impact": 10000,
+      "ref": "r-jio",
+      "values": [
+        69900,
+        79900,
+        14
+      ]
+    },
+    {
+      "agent": "QUALITY",
+      "kind": "SYNC_STALE",
+      "severity": 2,
+      "impact": 0,
+      "ref": null,
+      "values": [
+        5
+      ]
+    },
+    {
+      "agent": "SAVINGS",
+      "kind": "RATE_DOWN",
+      "severity": 2,
+      "impact": 0,
+      "ref": null,
+      "values": [
+        47,
+        67
+      ]
+    },
+    {
+      "agent": "SPENDING",
+      "kind": "MERCHANT_CONCENTRATION",
+      "severity": 1,
+      "impact": 3699000,
+      "ref": "Landlord",
+      "values": [
+        81
+      ]
+    },
+    {
+      "agent": "ANOMALY",
+      "kind": "NEW_MERCHANT_LARGE",
+      "severity": 1,
+      "impact": 899000,
+      "ref": "c1",
+      "values": [
+        899000
+      ]
+    },
+    {
+      "agent": "BUDGET",
+      "kind": "SAFE_DAILY",
+      "severity": 1,
+      "impact": 0,
+      "ref": null,
+      "values": [
+        7918,
+        11
+      ]
+    },
+    {
+      "agent": "CARDS",
+      "kind": "NO_LIMIT",
+      "severity": 1,
+      "impact": 0,
+      "ref": "rbl",
+      "values": []
+    },
+    {
+      "agent": "QUALITY",
+      "kind": "NO_BACKUP",
+      "severity": 1,
+      "impact": 0,
+      "ref": null,
+      "values": []
+    },
+    {
+      "agent": "TRANSACTIONS",
+      "kind": "UNKNOWN_MESSAGES",
+      "severity": 1,
+      "impact": 0,
+      "ref": null,
+      "values": [
+        2
+      ]
+    }
+  ],
+  "reports": [
+    {
+      "range": {
+        "start": "2026-11-16",
+        "end": "2026-11-22"
+      },
+      "previous": {
+        "start": "2026-11-11",
+        "end": "2026-11-15"
+      },
+      "complete": false,
+      "daysCovered": 5,
+      "summary": {
+        "income": 0,
+        "grossExpense": 1131900,
+        "refunds": 0,
+        "netExpense": 1131900,
+        "invested": 0,
+        "transfers": 0,
+        "netSavings": -1131900,
+        "savingsRate": null,
+        "count": 4,
+        "archivedMonths": 0
+      },
+      "previousSummary": {
+        "income": 0,
+        "grossExpense": 607900,
+        "refunds": 50000,
+        "netExpense": 557900,
+        "invested": 0,
+        "transfers": 0,
+        "netSavings": -557900,
+        "savingsRate": null,
+        "count": 5,
+        "archivedMonths": 0
+      },
+      "incomeChange": null,
+      "expenseChange": 103,
+      "savingsRateChange": null,
+      "categories": [
+        {
+          "categoryId": "shopping",
+          "amount": 899000,
+          "previous": 200000,
+          "change": 350
+        },
+        {
+          "categoryId": "groceries",
+          "amount": 150000,
+          "previous": 0,
+          "change": null
+        },
+        {
+          "categoryId": "subscriptions",
+          "amount": 64900,
+          "previous": 64900,
+          "change": 0
+        },
+        {
+          "categoryId": "transport",
+          "amount": 18000,
+          "previous": 0,
+          "change": null
+        }
+      ],
+      "topMerchants": [
+        [
+          "Croma",
+          899000
+        ],
+        [
+          "Zepto",
+          150000
+        ],
+        [
+          "Netflix",
+          64900
+        ]
+      ],
+      "recurringMonthly": 2919900,
+      "coverage": {
+        "archivedMonths": 0,
+        "pendingCount": 1,
+        "pendingAmount": 12000,
+        "uncategorised": 0
+      }
+    },
+    {
+      "range": {
+        "start": "2026-11-09",
+        "end": "2026-11-15"
+      },
+      "previous": {
+        "start": "2026-11-02",
+        "end": "2026-11-08"
+      },
+      "complete": true,
+      "daysCovered": 7,
+      "summary": {
+        "income": 0,
+        "grossExpense": 622900,
+        "refunds": 50000,
+        "netExpense": 572900,
+        "invested": 350000,
+        "transfers": 0,
+        "netSavings": -572900,
+        "savingsRate": null,
+        "count": 7,
+        "archivedMonths": 0
+      },
+      "previousSummary": {
+        "income": 0,
+        "grossExpense": 2786800,
+        "refunds": 0,
+        "netExpense": 2786800,
+        "invested": 0,
+        "transfers": 1700000,
+        "netSavings": -2786800,
+        "savingsRate": null,
+        "count": 7,
+        "archivedMonths": 0
+      },
+      "incomeChange": null,
+      "expenseChange": -79,
+      "savingsRateChange": null,
+      "categories": [
+        {
+          "categoryId": "food",
+          "amount": 358000,
+          "previous": 107000,
+          "change": 235
+        },
+        {
+          "categoryId": "shopping",
+          "amount": 200000,
+          "previous": 0,
+          "change": null
+        },
+        {
+          "categoryId": "subscriptions",
+          "amount": 64900,
+          "previous": 99900,
+          "change": -35
+        }
+      ],
+      "topMerchants": [
+        [
+          "Amazon",
+          300000
+        ],
+        [
+          "DMart",
+          240000
+        ],
+        [
+          "Netflix",
+          64900
+        ]
+      ],
+      "recurringMonthly": 2919900,
+      "coverage": {
+        "archivedMonths": 0,
+        "pendingCount": 1,
+        "pendingAmount": 99900,
+        "uncategorised": 0
+      }
+    },
+    {
+      "range": {
+        "start": "2026-11-01",
+        "end": "2026-11-30"
+      },
+      "previous": {
+        "start": "2026-10-01",
+        "end": "2026-10-20"
+      },
+      "complete": false,
+      "daysCovered": 20,
+      "summary": {
+        "income": 8500000,
+        "grossExpense": 4541600,
+        "refunds": 50000,
+        "netExpense": 4491600,
+        "invested": 350000,
+        "transfers": 1700000,
+        "netSavings": 4008400,
+        "savingsRate": 47,
+        "count": 19,
+        "archivedMonths": 0
+      },
+      "previousSummary": {
+        "income": 8500000,
+        "grossExpense": 2835800,
+        "refunds": 0,
+        "netExpense": 2835800,
+        "invested": 0,
+        "transfers": 0,
+        "netSavings": 5664200,
+        "savingsRate": 67,
+        "count": 9,
+        "archivedMonths": 0
+      },
+      "incomeChange": 0,
+      "expenseChange": 58,
+      "savingsRateChange": -20,
+      "categories": [
+        {
+          "categoryId": "housing",
+          "amount": 2500000,
+          "previous": 2500000,
+          "change": 0
+        },
+        {
+          "categoryId": "shopping",
+          "amount": 1099000,
+          "previous": 0,
+          "change": null
+        },
+        {
+          "categoryId": "food",
+          "amount": 465000,
+          "previous": 140000,
+          "change": 232
+        },
+        {
+          "categoryId": "subscriptions",
+          "amount": 229700,
+          "previous": 85900,
+          "change": 167
+        },
+        {
+          "categoryId": "groceries",
+          "amount": 150000,
+          "previous": 30000,
+          "change": 400
+        },
+        {
+          "categoryId": "bills",
+          "amount": 79900,
+          "previous": 79900,
+          "change": 0
+        },
+        {
+          "categoryId": "transport",
+          "amount": 18000,
+          "previous": 0,
+          "change": null
+        }
+      ],
+      "topMerchants": [
+        [
+          "Landlord",
+          2500000
+        ],
+        [
+          "Croma",
+          899000
+        ],
+        [
+          "Amazon",
+          300000
+        ]
+      ],
+      "recurringMonthly": 2919900,
+      "coverage": {
+        "archivedMonths": 0,
+        "pendingCount": 2,
+        "pendingAmount": 111900,
+        "uncategorised": 0
+      }
+    },
+    {
+      "range": {
+        "start": "2026-10-01",
+        "end": "2026-10-31"
+      },
+      "previous": {
+        "start": "2026-09-01",
+        "end": "2026-09-30"
+      },
+      "complete": true,
+      "daysCovered": 31,
+      "summary": {
+        "income": 8500000,
+        "grossExpense": 3042800,
+        "refunds": 0,
+        "netExpense": 3042800,
+        "invested": 0,
+        "transfers": 0,
+        "netSavings": 5457200,
+        "savingsRate": 64,
+        "count": 12,
+        "archivedMonths": 0
+      },
+      "previousSummary": {
+        "income": 0,
+        "grossExpense": 184700,
+        "refunds": 0,
+        "netExpense": 184700,
+        "invested": 0,
+        "transfers": 0,
+        "netSavings": -184700,
+        "savingsRate": null,
+        "count": 4,
+        "archivedMonths": 0
+      },
+      "incomeChange": null,
+      "expenseChange": 1547,
+      "savingsRateChange": null,
+      "categories": [
+        {
+          "categoryId": "housing",
+          "amount": 2500000,
+          "previous": 0,
+          "change": null
+        },
+        {
+          "categoryId": "food",
+          "amount": 165000,
+          "previous": 0,
+          "change": null
+        },
+        {
+          "categoryId": "shopping",
+          "amount": 150000,
+          "previous": 0,
+          "change": null
+        },
+        {
+          "categoryId": "subscriptions",
+          "amount": 85900,
+          "previous": 84800,
+          "change": 1
+        },
+        {
+          "categoryId": "bills",
+          "amount": 79900,
+          "previous": 69900,
+          "change": 14
+        },
+        {
+          "categoryId": "groceries",
+          "amount": 62000,
+          "previous": 30000,
+          "change": 107
+        }
+      ],
+      "topMerchants": [
+        [
+          "Landlord",
+          2500000
+        ],
+        [
+          "Myntra",
+          150000
+        ],
+        [
+          "DMart",
+          100000
+        ]
+      ],
+      "recurringMonthly": 2919900,
+      "coverage": {
+        "archivedMonths": 0,
+        "pendingCount": 0,
+        "pendingAmount": 0,
+        "uncategorised": 0
+      }
+    },
+    {
+      "range": {
+        "start": "2026-04-01",
+        "end": "2027-03-31"
+      },
+      "previous": {
+        "start": "2025-08-01",
+        "end": "2026-03-20"
+      },
+      "complete": false,
+      "daysCovered": 234,
+      "summary": {
+        "income": 32900000,
+        "grossExpense": 13816245,
+        "refunds": 60000,
+        "netExpense": 13756245,
+        "invested": 700000,
+        "transfers": 1700000,
+        "netSavings": 19143755,
+        "savingsRate": 58,
+        "count": 38,
+        "archivedMonths": 2
+      },
+      "previousSummary": {
+        "income": 0,
+        "grossExpense": 0,
+        "refunds": 0,
+        "netExpense": 0,
+        "invested": 0,
+        "transfers": 0,
+        "netSavings": 0,
+        "savingsRate": null,
+        "count": 0,
+        "archivedMonths": 0
+      },
+      "incomeChange": null,
+      "expenseChange": null,
+      "savingsRateChange": null,
+      "categories": [
+        {
+          "categoryId": "housing",
+          "amount": 5000000,
+          "previous": 0,
+          "change": null
+        },
+        {
+          "categoryId": "shopping",
+          "amount": 1249000,
+          "previous": 0,
+          "change": null
+        },
+        {
+          "categoryId": "food",
+          "amount": 642345,
+          "previous": 0,
+          "change": null
+        },
+        {
+          "categoryId": "subscriptions",
+          "amount": 465300,
+          "previous": 0,
+          "change": null
+        },
+        {
+          "categoryId": "bills",
+          "amount": 299600,
+          "previous": 0,
+          "change": null
+        },
+        {
+          "categoryId": "groceries",
+          "amount": 242000,
+          "previous": 0,
+          "change": null
+        },
+        {
+          "categoryId": "transport",
+          "amount": 18000,
+          "previous": 0,
+          "change": null
+        }
+      ],
+      "topMerchants": [
+        [
+          "Landlord",
+          5000000
+        ],
+        [
+          "Croma",
+          899000
+        ],
+        [
+          "DMart",
+          340000
+        ]
+      ],
+      "recurringMonthly": 2919900,
+      "coverage": {
+        "archivedMonths": 2,
+        "pendingCount": 2,
+        "pendingAmount": 111900,
+        "uncategorised": 0
+      }
+    },
+    {
+      "range": {
+        "start": "2025-04-01",
+        "end": "2026-03-31"
+      },
+      "previous": {
+        "start": "2024-04-01",
+        "end": "2025-03-31"
+      },
+      "complete": true,
+      "daysCovered": 365,
+      "summary": {
+        "income": 0,
+        "grossExpense": 0,
+        "refunds": 0,
+        "netExpense": 0,
+        "invested": 0,
+        "transfers": 0,
+        "netSavings": 0,
+        "savingsRate": null,
+        "count": 0,
+        "archivedMonths": 0
+      },
+      "previousSummary": {
+        "income": 0,
+        "grossExpense": 0,
+        "refunds": 0,
+        "netExpense": 0,
+        "invested": 0,
+        "transfers": 0,
+        "netSavings": 0,
+        "savingsRate": null,
+        "count": 0,
+        "archivedMonths": 0
+      },
+      "incomeChange": null,
+      "expenseChange": null,
+      "savingsRateChange": null,
+      "categories": [],
+      "topMerchants": [],
+      "recurringMonthly": 2919900,
+      "coverage": {
+        "archivedMonths": 0,
+        "pendingCount": 0,
+        "pendingAmount": 0,
+        "uncategorised": 0
+      }
+    }
+  ],
+  "findingsKey": "2026-11-01_2026-11-30_21c7e74b"
+}

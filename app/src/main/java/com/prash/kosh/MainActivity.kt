@@ -17,12 +17,20 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.FactCheck
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Insights
-import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.ReceiptLong
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
@@ -147,13 +155,15 @@ private fun LockedScreen(onUnlock: () -> Unit) {
 
 private data class Tab(val route: String, val label: String, val icon: ImageVector)
 
+/** The five main destinations (spec §4.1). Everything else is reached from Home's menu (More) or from the cards. */
 private val tabs = listOf(
     Tab("home", "Home", Icons.Default.Home),
+    Tab("insights", "Insights", Icons.Default.Insights),
     Tab("txns", "Activity", Icons.Default.ReceiptLong),
-    Tab("review", "Review", Icons.Default.FactCheck),
-    Tab("plan", "Plan", Icons.Default.Insights),
-    Tab("more", "More", Icons.Default.MoreHoriz),
+    Tab("accounts", "Accounts", Icons.Default.AccountBalanceWallet),
+    Tab("assistant", "AI", Icons.Default.AutoAwesome),
 )
+private val tabRoutes = tabs.map { it.route }.toSet()
 
 @Composable
 internal fun KoshNav(app: KoshApp) {
@@ -163,17 +173,22 @@ internal fun KoshNav(app: KoshApp) {
     val txnsVm: TransactionsViewModel = viewModel { TransactionsViewModel(app.repo, main.month) }
     val reviewCount by main.reviewCount.collectAsState()
     val current = nav.currentBackStackEntryAsState().value?.destination?.route
-    val onTab = current in tabs.map { it.route }
+    // "review" is the Activity tab opened on its review queue.
+    val selectedTab = if (current == "review") "txns" else current
+    val onTab = selectedTab in tabRoutes
+    val still = com.prash.kosh.ui.components.reducedMotion()
+    val openAny: (String) -> Unit = { r -> if (r in tabRoutes || r == "review") nav.goTab(r) else nav.navigate(r) }
 
+    CompositionLocalProvider(com.prash.kosh.ui.components.LocalHideAmounts provides app.hideAmounts.value) {
     Scaffold(
         bottomBar = {
-            if (onTab) NavigationBar {
+            if (onTab) NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
                 tabs.forEach { t ->
                     NavigationBarItem(
-                        selected = current == t.route,
+                        selected = selectedTab == t.route,
                         onClick = { nav.goTab(t.route) },
                         icon = {
-                            if (t.route == "review" && reviewCount > 0) BadgedBox(badge = { Badge { Text("$reviewCount") } }) { Icon(t.icon, t.label) }
+                            if (t.route == "txns" && reviewCount > 0) BadgedBox(badge = { Badge { Text("$reviewCount") } }) { Icon(t.icon, t.label) }
                             else Icon(t.icon, t.label)
                         },
                         label = { Text(t.label, maxLines = 1) },
@@ -182,22 +197,31 @@ internal fun KoshNav(app: KoshApp) {
             }
         },
         floatingActionButton = {
-            if (current == "home" || current == "txns") FloatingActionButton(onClick = { nav.navigate("add") }) { Icon(Icons.Default.Add, "Add transaction") }
+            if (current == "home" || current == "txns" || current == "review") FloatingActionButton(onClick = { nav.navigate("add") }) { Icon(Icons.Default.Add, "Add transaction") }
         },
     ) { pad ->
-        NavHost(nav, startDestination = "home", modifier = Modifier.padding(pad)) {
+        NavHost(
+            nav, startDestination = "home", modifier = Modifier.padding(pad),
+            // Directional slide with a subtle fade, ~300 ms (spec §6); none when the phone asks for reduced motion.
+            enterTransition = { if (still) EnterTransition.None else fadeIn(tween(300)) + slideInHorizontally(tween(300)) { it / 10 } },
+            exitTransition = { if (still) ExitTransition.None else fadeOut(tween(250)) },
+            popEnterTransition = { if (still) EnterTransition.None else fadeIn(tween(300)) + slideInHorizontally(tween(300)) { -it / 10 } },
+            popExitTransition = { if (still) ExitTransition.None else fadeOut(tween(250)) + slideOutHorizontally(tween(300)) { it / 10 } },
+        ) {
             val open: (Long) -> Unit = { id -> nav.navigate("edit/$id") }
-            composable("home") { DashboardScreen(main, dashboard, open, onOpenReview = { nav.goTab("review") }, onOpen = { nav.navigate(it) }) }
-            composable("txns") { TransactionsScreen(main, txnsVm, open) }
-            composable("review") { ReviewScreen(main, open) }
-            composable("more") { MoreScreen { nav.navigate(it) } }
+            composable("home") { DashboardScreen(main, dashboard, open, onOpenReview = { nav.goTab("review") }, onOpen = openAny) }
+            composable("insights") { com.prash.kosh.ui.screens.InsightsScreen(main, null, onOpenAccounts = { nav.goTab("accounts") }, onOpenRecurring = { nav.navigate("upcoming") }, onOpenReview = { nav.goTab("review") }) }
+            composable("txns") { com.prash.kosh.ui.screens.ActivityScreen(main, txnsVm, open) }
+            composable("review") { com.prash.kosh.ui.screens.ActivityScreen(main, txnsVm, open, startOnReview = true) }
+            composable("accounts") { AccountsScreen(main, null) { id -> nav.navigate("account/$id") } }
+            composable("assistant") { com.prash.kosh.ui.screens.AssistantScreen(main, null, onOpen = openAny, onOpenTxn = open) }
+            composable("more") { MoreScreen({ nav.popBackStack() }) { openAny(it) } }
             composable("add") { EditTransactionScreen(main, null) { nav.popBackStack() } }
             composable("edit/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) {
                 EditTransactionScreen(main, it.arguments?.getLong("id"), onTeach = { raw -> nav.navigate("teach/$raw") }) { nav.popBackStack() }
             }
             val back: () -> Unit = { nav.popBackStack() }
             composable("capture") { CaptureScreen(back) }
-            composable("accounts") { AccountsScreen(main, back) { id -> nav.navigate("account/$id") } }
             composable("account/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) {
                 com.prash.kosh.ui.screens.AccountHistoryScreen(main, it.arguments!!.getLong("id"), back, open)
             }
@@ -205,7 +229,6 @@ internal fun KoshNav(app: KoshApp) {
             composable("reports") { com.prash.kosh.ui.screens.ReportsScreen(main, back) }
             composable("sync") { com.prash.kosh.ui.screens.SyncScreen(main, back) { m -> nav.navigate("archive/$m") } }
             composable("archive/{m}") { com.prash.kosh.ui.screens.ArchiveMonthScreen(it.arguments?.getString("m") ?: "", back) }
-            composable("assistant") { com.prash.kosh.ui.screens.AssistantScreen(main, back) }
             composable("recognition") { com.prash.kosh.ui.screens.RecognitionSettingsScreen(back) }
             composable("categories") { CategoriesScreen(main, back) }
             composable("merchants") { MerchantRulesScreen(main, back) }
@@ -218,11 +241,10 @@ internal fun KoshNav(app: KoshApp) {
             composable("backup") { BackupScreen(main, back) }
             composable("security") { SecurityScreen(back) }
             composable("appearance") { AppearanceScreen(back) }
-            composable("plan") { com.prash.kosh.ui.screens.PlanScreen(main) { nav.navigate(it) } }
+            composable("plan") { com.prash.kosh.ui.screens.PlanScreen(main, back) { openAny(it) } }
             composable("budgets") { com.prash.kosh.ui.screens.BudgetsScreen(main, back) }
             composable("upcoming") { com.prash.kosh.ui.screens.UpcomingScreen(main, back) }
             composable("goals") { com.prash.kosh.ui.screens.GoalsScreen(main, back) }
-            composable("insights") { com.prash.kosh.ui.screens.InsightsScreen(main, back) }
             composable("investments") {
                 com.prash.kosh.ui.screens.InvestmentsScreen(main, back, onOpen = { id -> nav.navigate("investment/$id") }, onAdd = { nav.navigate("investment-edit/0") })
             }
@@ -238,6 +260,7 @@ internal fun KoshNav(app: KoshApp) {
                 }
             }
         }
+    }
     }
 }
 

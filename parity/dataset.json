@@ -1,0 +1,1160 @@
+{
+ "about": "Shared fixture for phone/web metric parity. Times are Asia/Kolkata local time. Read by app/src/test/.../engine/AnalyticsParityTest.kt and web/test/parity.test.ts; both must produce parity/expected.json exactly.",
+ "today": "2026-11-20",
+ "range": {
+  "start": "2026-11-01",
+  "end": "2026-11-30"
+ },
+ "archiveRange": {
+  "start": "2026-08-01",
+  "end": "2026-11-30"
+ },
+ "categories": [
+  {
+   "id": "food",
+   "parentId": null,
+   "isFixed": false
+  },
+  {
+   "id": "food.delivery",
+   "parentId": "food",
+   "isFixed": false
+  },
+  {
+   "id": "food.groceries",
+   "parentId": "food",
+   "isFixed": false
+  },
+  {
+   "id": "housing",
+   "parentId": null,
+   "isFixed": true
+  },
+  {
+   "id": "housing.rent",
+   "parentId": "housing",
+   "isFixed": false
+  },
+  {
+   "id": "bills",
+   "parentId": null,
+   "isFixed": false
+  },
+  {
+   "id": "bills.mobile",
+   "parentId": "bills",
+   "isFixed": true
+  },
+  {
+   "id": "shopping",
+   "parentId": null,
+   "isFixed": false
+  },
+  {
+   "id": "transport",
+   "parentId": null,
+   "isFixed": false
+  },
+  {
+   "id": "income",
+   "parentId": null,
+   "isFixed": false
+  },
+  {
+   "id": "income.salary",
+   "parentId": "income",
+   "isFixed": false
+  },
+  {
+   "id": "income.refunds",
+   "parentId": "income",
+   "isFixed": false
+  },
+  {
+   "id": "transfers.cash",
+   "parentId": null,
+   "isFixed": false
+  },
+  {
+   "id": "transfers.ccbill",
+   "parentId": null,
+   "isFixed": false
+  },
+  {
+   "id": "investments.lic",
+   "parentId": null,
+   "isFixed": false
+  }
+ ],
+ "accounts": [
+  {
+   "id": "hdfc",
+   "kind": "BANK",
+   "bank": "HDFC",
+   "archived": false,
+   "balancePaise": 5000000
+  },
+  {
+   "id": "union",
+   "kind": "BANK",
+   "bank": "Union Bank",
+   "archived": false,
+   "balancePaise": 1200000
+  },
+  {
+   "id": "cash",
+   "kind": "CASH",
+   "bank": null,
+   "archived": false,
+   "balancePaise": 300000
+  },
+  {
+   "id": "paytm",
+   "kind": "WALLET",
+   "bank": null,
+   "archived": false,
+   "balancePaise": 50000
+  },
+  {
+   "id": "loan-ravi",
+   "kind": "WALLET",
+   "bank": "Lent",
+   "archived": false,
+   "balancePaise": 200000
+  },
+  {
+   "id": "hdfc-debit",
+   "kind": "WALLET",
+   "bank": "debit:hdfc",
+   "archived": false,
+   "balancePaise": 0
+  },
+  {
+   "id": "hsbc",
+   "kind": "CARD",
+   "bank": "HSBC",
+   "archived": false,
+   "balancePaise": -1850000
+  },
+  {
+   "id": "old",
+   "kind": "BANK",
+   "bank": "Old",
+   "archived": true,
+   "balancePaise": 99900
+  }
+ ],
+ "transactions": [
+  {
+   "id": "n01",
+   "type": "INCOME",
+   "status": "POSTED",
+   "direction": "CREDIT",
+   "amountPaise": 8500000,
+   "at": "2026-11-01T10:00",
+   "categoryId": "income.salary",
+   "merchant": "Employer",
+   "accountId": "hdfc",
+   "toAccountId": null,
+   "splits": [],
+   "sources": "SMS",
+   "confidence": 98
+  },
+  {
+   "id": "n02",
+   "type": "EXPENSE",
+   "status": "POSTED",
+   "direction": "DEBIT",
+   "amountPaise": 2500000,
+   "at": "2026-11-02T09:00",
+   "categoryId": "housing.rent",
+   "merchant": "Landlord",
+   "accountId": "hdfc",
+   "toAccountId": null,
+   "splits": []
+  },
+  {
+   "id": "n03",
+   "type": "EXPENSE",
+   "status": "POSTED",
+   "direction": "DEBIT",
+   "amountPaise": 45000,
+   "at": "2026-11-07T21:30",
+   "categoryId": "food.delivery",
+   "merchant": "Swiggy",
+   "accountId": "hdfc",
+   "toAccountId": null,
+   "splits": [],
+   "sources": "SMS",
+   "confidence": 96
+  },
+  {
+   "id": "n04",
+   "type": "EXPENSE",
+   "status": "POSTED",
+   "direction": "DEBIT",
+   "amountPaise": 62000,
+   "at": "2026-11-08T23:15",
+   "categoryId": "food.delivery",
+   "merchant": "Swiggy",
+   "accountId": "hsbc",
+   "toAccountId": null,
+   "splits": [],
+   "sources": "NOTIFICATION",
+   "confidence": 90
+  },
+  {
+   "id": "n05",
+   "type": "EXPENSE",
+   "status": "POSTED",
+   "direction": "DEBIT",
+   "amountPaise": 15000,
+   "at": "2026-11-10T07:45",
+   "categoryId": "food.groceries",
+   "merchant": "Blinkit",
+   "accountId": "hdfc",
+   "toAccountId": null,
+   "splits": [],
+   "sources": "SMS,IMPORT",
+   "confidence": 85
+  },
+  {
+   "id": "n06",
+   "type": "EXPENSE",
+   "status": "POSTED",
+   "direction": "DEBIT",
+   "amountPaise": 300000,
+   "at": "2026-11-12T14:00",
+   "categoryId": "shopping",
+   "merchant": "Amazon",
+   "accountId": "hsbc",
+   "toAccountId": null,
+   "splits": [
+    {
+     "categoryId": "shopping",
+     "amountPaise": 200000
+    },
+    {
+     "categoryId": "food.groceries",
+     "amountPaise": 100000
+    }
+   ]
+  },
+  {
+   "id": "n07",
+   "type": "REFUND",
+   "status": "POSTED",
+   "direction": "CREDIT",
+   "amountPaise": 50000,
+   "at": "2026-11-15T12:00",
+   "categoryId": "income.refunds",
+   "merchant": "Amazon",
+   "accountId": "hsbc",
+   "toAccountId": null,
+   "splits": [],
+   "sources": "SMS",
+   "confidence": 97,
+   "linkedTxnId": "n06"
+  },
+  {
+   "id": "n08",
+   "type": "TRANSFER",
+   "status": "POSTED",
+   "direction": "DEBIT",
+   "amountPaise": 500000,
+   "at": "2026-11-05T18:00",
+   "categoryId": "transfers.cash",
+   "merchant": "ATM withdrawal",
+   "accountId": "hdfc",
+   "toAccountId": "cash",
+   "splits": []
+  },
+  {
+   "id": "n09",
+   "type": "TRANSFER",
+   "status": "POSTED",
+   "direction": "DEBIT",
+   "amountPaise": 1200000,
+   "at": "2026-11-06T11:00",
+   "categoryId": "transfers.ccbill",
+   "merchant": "HSBC card bill",
+   "accountId": "hdfc",
+   "toAccountId": "hsbc",
+   "splits": []
+  },
+  {
+   "id": "n10",
+   "type": "INVESTMENT",
+   "status": "POSTED",
+   "direction": "DEBIT",
+   "amountPaise": 350000,
+   "at": "2026-11-09T10:30",
+   "categoryId": "investments.lic",
+   "merchant": "LIC",
+   "accountId": "hdfc",
+   "toAccountId": null,
+   "splits": []
+  },
+  {
+   "id": "n11",
+   "type": "EXPENSE",
+   "status": "POSTED",
+   "direction": "DEBIT",
+   "amountPaise": 3000,
+   "at": "2026-11-11T16:00",
+   "categoryId": "food",
+   "merchant": "Tea stall",
+   "accountId": "cash",
+   "toAccountId": null,
+   "splits": []
+  },
+  {
+   "id": "n12",
+   "type": "EXPENSE",
+   "status": "POSTED",
+   "direction": "DEBIT",
+   "amountPaise": 79900,
+   "at": "2026-11-03T20:00",
+   "categoryId": "bills.mobile",
+   "merchant": "Jio",
+   "accountId": "hdfc",
+   "toAccountId": null,
+   "splits": [],
+   "sources": "SMS",
+   "confidence": 99,
+   "recurringId": "r-jio"
+  },
+  {
+   "id": "n13",
+   "type": "EXPENSE",
+   "status": "NEEDS_REVIEW",
+   "direction": "DEBIT",
+   "amountPaise": 99900,
+   "at": "2026-11-13T13:00",
+   "categoryId": "food.delivery",
+   "merchant": "Swiggy",
+   "accountId": "hdfc",
+   "toAccountId": null,
+   "splits": [],
+   "sources": "SMS",
+   "confidence": 60
+  },
+  {
+   "id": "n14",
+   "type": "EXPENSE",
+   "status": "REJECTED",
+   "direction": "DEBIT",
+   "amountPaise": 50000,
+   "at": "2026-11-13T13:05",
+   "categoryId": "shopping",
+   "merchant": "Spam",
+   "accountId": "hdfc",
+   "toAccountId": null,
+   "splits": []
+  },
+  {
+   "id": "n15",
+   "type": "EXPENSE",
+   "status": "POSTED",
+   "direction": "DEBIT",
+   "amountPaise": 18000,
+   "at": "2026-11-19T02:30",
+   "categoryId": "transport",
+   "merchant": "Uber",
+   "accountId": "hdfc",
+   "toAccountId": null,
+   "splits": [],
+   "sources": "IMPORT",
+   "confidence": 88
+  },
+  {
+   "id": "n16",
+   "type": "EXPENSE",
+   "status": "PENDING_VERIFICATION",
+   "direction": "DEBIT",
+   "amountPaise": 12000,
+   "at": "2026-11-18T12:00",
+   "categoryId": "transport",
+   "merchant": "Ola",
+   "accountId": "hdfc",
+   "toAccountId": null,
+   "splits": [],
+   "sources": "SMS",
+   "confidence": 88
+  },
+  {
+   "id": "n17",
+   "type": "EXPENSE",
+   "status": "POSTED",
+   "direction": "DEBIT",
+   "amountPaise": 240000,
+   "at": "2026-11-14T11:00",
+   "categoryId": "food.groceries",
+   "merchant": "DMart",
+   "accountId": "hdfc",
+   "toAccountId": null,
+   "splits": []
+  },
+  {
+   "id": "o01",
+   "type": "INCOME",
+   "status": "POSTED",
+   "direction": "CREDIT",
+   "amountPaise": 8500000,
+   "at": "2026-10-01T10:00",
+   "categoryId": "income.salary",
+   "merchant": "Employer",
+   "accountId": "hdfc",
+   "toAccountId": null,
+   "splits": []
+  },
+  {
+   "id": "o02",
+   "type": "EXPENSE",
+   "status": "POSTED",
+   "direction": "DEBIT",
+   "amountPaise": 2500000,
+   "at": "2026-10-02T09:00",
+   "categoryId": "housing.rent",
+   "merchant": "Landlord",
+   "accountId": "hdfc",
+   "toAccountId": null,
+   "splits": []
+  },
+  {
+   "id": "o03",
+   "type": "EXPENSE",
+   "status": "POSTED",
+   "direction": "DEBIT",
+   "amountPaise": 30000,
+   "at": "2026-10-05T20:00",
+   "categoryId": "food.delivery",
+   "merchant": "Swiggy",
+   "accountId": "hdfc",
+   "toAccountId": null,
+   "splits": []
+  },
+  {
+   "id": "o04",
+   "type": "EXPENSE",
+   "status": "POSTED",
+   "direction": "DEBIT",
+   "amountPaise": 100000,
+   "at": "2026-10-10T11:00",
+   "categoryId": "food.groceries",
+   "merchant": "DMart",
+   "accountId": "hdfc",
+   "toAccountId": null,
+   "splits": []
+  },
+  {
+   "id": "o05",
+   "type": "EXPENSE",
+   "status": "POSTED",
+   "direction": "DEBIT",
+   "amountPaise": 10000,
+   "at": "2026-10-12T09:00",
+   "categoryId": "food",
+   "merchant": "Tea stall",
+   "accountId": "cash",
+   "toAccountId": null,
+   "splits": []
+  },
+  {
+   "id": "o06",
+   "type": "EXPENSE",
+   "status": "POSTED",
+   "direction": "DEBIT",
+   "amountPaise": 150000,
+   "at": "2026-10-25T15:00",
+   "categoryId": "shopping",
+   "merchant": "Myntra",
+   "accountId": "hsbc",
+   "toAccountId": null,
+   "splits": []
+  },
+  {
+   "id": "o07",
+   "type": "EXPENSE",
+   "status": "POSTED",
+   "direction": "DEBIT",
+   "amountPaise": 79900,
+   "at": "2026-10-03T20:00",
+   "categoryId": "bills.mobile",
+   "merchant": "Jio",
+   "accountId": "hdfc",
+   "toAccountId": null,
+   "splits": [],
+   "recurringId": "r-jio"
+  },
+  {
+   "id": "o08",
+   "type": "EXPENSE",
+   "status": "POSTED",
+   "direction": "DEBIT",
+   "amountPaise": 25000,
+   "at": "2026-10-31T23:59",
+   "categoryId": "food.delivery",
+   "merchant": "Zomato",
+   "accountId": "hdfc",
+   "toAccountId": null,
+   "splits": []
+  },
+  {
+   "id": "b01",
+   "type": "EXPENSE",
+   "status": "POSTED",
+   "direction": "DEBIT",
+   "amountPaise": 12345,
+   "at": "2026-12-01T00:00",
+   "categoryId": "food",
+   "merchant": "Midnight boundary",
+   "accountId": "cash",
+   "toAccountId": null,
+   "splits": []
+  }
+ ],
+ "budgets": [
+  {
+   "categoryId": "food",
+   "availablePaise": 400000,
+   "spentPaise": 465000
+  },
+  {
+   "categoryId": "shopping",
+   "availablePaise": 300000,
+   "spentPaise": 200000
+  },
+  {
+   "categoryId": "bills",
+   "availablePaise": 100000,
+   "spentPaise": 79900
+  },
+  {
+   "categoryId": "transport",
+   "availablePaise": 50000,
+   "spentPaise": 18000
+  }
+ ],
+ "archives": [
+  {
+   "month": "2026-08",
+   "income": 8000000,
+   "expense": 3000000,
+   "refunds": 0,
+   "invested": 350000
+  },
+  {
+   "month": "2026-07",
+   "income": 7900000,
+   "expense": 2900000,
+   "refunds": 10000,
+   "invested": 0
+  }
+ ],
+ "comparableCases": [
+  {
+   "start": "2026-11-01",
+   "end": "2026-11-20"
+  },
+  {
+   "start": "2026-11-01",
+   "end": "2026-11-30"
+  },
+  {
+   "start": "2026-09-01",
+   "end": "2026-11-30"
+  },
+  {
+   "start": "2026-03-01",
+   "end": "2026-03-31"
+  },
+  {
+   "start": "2026-03-01",
+   "end": "2026-03-30"
+  },
+  {
+   "start": "2026-11-10",
+   "end": "2026-11-16"
+  },
+  {
+   "start": "2026-01-01",
+   "end": "2026-01-31"
+  },
+  {
+   "start": "2026-04-01",
+   "end": "2027-03-31"
+  },
+  {
+   "start": "2025-12-01",
+   "end": "2026-11-30"
+  }
+ ],
+ "roundingCases": [
+  [
+   5,
+   2
+  ],
+  [
+   -5,
+   2
+  ],
+  [
+   7,
+   3
+  ],
+  [
+   -7,
+   3
+  ],
+  [
+   1,
+   3
+  ],
+  [
+   2,
+   3
+  ],
+  [
+   0,
+   9
+  ],
+  [
+   123456789,
+   1000
+  ]
+ ],
+ "percentCases": [
+  [
+   1,
+   3
+  ],
+  [
+   2,
+   3
+  ],
+  [
+   1,
+   0
+  ],
+  [
+   5,
+   -1
+  ],
+  [
+   79900,
+   100000
+  ],
+  [
+   199,
+   200
+  ]
+ ],
+ "changeCases": [
+  [
+   150,
+   100
+  ],
+  [
+   50,
+   100
+  ],
+  [
+   125,
+   1000
+  ],
+  [
+   -1,
+   8
+  ],
+  [
+   100,
+   0
+  ],
+  [
+   0,
+   100
+  ]
+ ],
+ "cards": [
+  {
+   "accountId": "hsbc",
+   "balancePaise": -1850000,
+   "limitPaise": 10000000,
+   "statementBalancePaise": 1700000,
+   "totalDuePaise": 1700000,
+   "minDuePaise": 85000,
+   "dueDate": "2026-11-25"
+  },
+  {
+   "accountId": "rbl",
+   "balancePaise": -500000,
+   "limitPaise": null,
+   "statementBalancePaise": null,
+   "totalDuePaise": null,
+   "minDuePaise": null,
+   "dueDate": null
+  }
+ ],
+ "rules": [
+  {
+   "id": "r-jio",
+   "name": "Jio",
+   "type": "EXPENSE",
+   "amountPaise": 69900,
+   "frequency": "MONTHLY",
+   "active": true,
+   "nextDueDate": "2026-12-03",
+   "startDate": "2026-01-03",
+   "merchant": "Jio"
+  },
+  {
+   "id": "r-rent",
+   "name": "Rent",
+   "type": "EXPENSE",
+   "amountPaise": 2500000,
+   "frequency": "MONTHLY",
+   "active": true,
+   "nextDueDate": "2026-12-02",
+   "startDate": "2026-01-02",
+   "merchant": "Landlord"
+  },
+  {
+   "id": "r-lic",
+   "name": "LIC premium",
+   "type": "INVESTMENT",
+   "amountPaise": 1050000,
+   "frequency": "QUARTERLY",
+   "active": true,
+   "nextDueDate": "2026-12-09",
+   "startDate": "2026-03-09",
+   "merchant": null
+  },
+  {
+   "id": "r-sal",
+   "name": "Salary",
+   "type": "INCOME",
+   "amountPaise": 8500000,
+   "frequency": "MONTHLY",
+   "active": true,
+   "nextDueDate": "2026-12-01",
+   "startDate": "2026-01-01",
+   "merchant": "Employer"
+  },
+  {
+   "id": "r-gym",
+   "name": "Gym",
+   "type": "EXPENSE",
+   "amountPaise": 150000,
+   "frequency": "MONTHLY",
+   "active": false,
+   "nextDueDate": "2026-12-05",
+   "startDate": "2026-01-05",
+   "merchant": null
+  },
+  {
+   "id": "r-once",
+   "name": "Course fee",
+   "type": "EXPENSE",
+   "amountPaise": 900000,
+   "frequency": "ONE_TIME",
+   "active": true,
+   "nextDueDate": "2026-12-15",
+   "startDate": "2026-12-15",
+   "merchant": null
+  }
+ ],
+ "avgMonthlyIncome": 8500000,
+ "schedules": [
+  {
+   "label": "Jio",
+   "amountPaise": 69900,
+   "income": false,
+   "frequency": "MONTHLY",
+   "anchor": "2026-01-03",
+   "next": "2026-12-03"
+  },
+  {
+   "label": "Rent",
+   "amountPaise": 2500000,
+   "income": false,
+   "frequency": "MONTHLY",
+   "anchor": "2026-01-02",
+   "next": "2026-12-02"
+  },
+  {
+   "label": "LIC premium",
+   "amountPaise": 1050000,
+   "income": false,
+   "frequency": "QUARTERLY",
+   "anchor": "2026-03-09",
+   "next": "2026-12-09"
+  },
+  {
+   "label": "Salary",
+   "amountPaise": 8500000,
+   "income": true,
+   "frequency": "MONTHLY",
+   "anchor": "2026-01-01",
+   "next": "2026-12-01"
+  },
+  {
+   "label": "Union Bank RD",
+   "amountPaise": 500000,
+   "income": false,
+   "frequency": "MONTHLY",
+   "anchor": "2026-02-24",
+   "next": null
+  },
+  {
+   "label": "Overdue bill",
+   "amountPaise": 10000,
+   "income": false,
+   "frequency": "MONTHLY",
+   "anchor": "2026-01-15",
+   "next": "2026-11-15"
+  }
+ ],
+ "cardDues": [
+  {
+   "date": "2026-11-25",
+   "label": "HSBC card due",
+   "amountPaise": 1700000,
+   "income": false
+  },
+  {
+   "date": "2027-01-25",
+   "label": "Too late",
+   "amountPaise": 5,
+   "income": false
+  }
+ ],
+ "cashAccountId": "cash",
+ "flowMonths": [
+  "2026-08",
+  "2026-09",
+  "2026-10",
+  "2026-11"
+ ],
+ "goals": [
+  {
+   "targetPaise": 10000000,
+   "targetDate": "2027-06-30",
+   "contributions": [
+    {
+     "amountPaise": 2000000,
+     "at": "2026-06-10T12:00"
+    },
+    {
+     "amountPaise": 1000000,
+     "at": "2026-09-05T12:00"
+    },
+    {
+     "amountPaise": 1000000,
+     "at": "2026-10-05T12:00"
+    },
+    {
+     "amountPaise": -500000,
+     "at": "2026-11-01T12:00"
+    }
+   ],
+   "name": "Europe trip"
+  },
+  {
+   "targetPaise": 500000,
+   "targetDate": null,
+   "contributions": [
+    {
+     "amountPaise": 500000,
+     "at": "2026-01-01T12:00"
+    }
+   ],
+   "name": "Laptop"
+  }
+ ],
+ "classes": {
+  "food": "ESSENTIAL",
+  "housing": "ESSENTIAL",
+  "bills.mobile": "ESSENTIAL",
+  "shopping": "DISCRETIONARY",
+  "food.delivery": "DISCRETIONARY"
+ },
+ "knownMerchants": [
+  "jio",
+  "landlord"
+ ],
+ "subscriptionTransactions": [
+  {
+   "id": "s00",
+   "type": "EXPENSE",
+   "status": "POSTED",
+   "direction": "DEBIT",
+   "amountPaise": 64900,
+   "at": "2026-08-15T09:00",
+   "categoryId": "subscriptions",
+   "merchant": "Netflix",
+   "accountId": "hsbc",
+   "toAccountId": null,
+   "splits": []
+  },
+  {
+   "id": "s01",
+   "type": "EXPENSE",
+   "status": "POSTED",
+   "direction": "DEBIT",
+   "amountPaise": 64900,
+   "at": "2026-09-15T09:00",
+   "categoryId": "subscriptions",
+   "merchant": "Netflix",
+   "accountId": "hsbc",
+   "toAccountId": null,
+   "splits": []
+  },
+  {
+   "id": "s02",
+   "type": "EXPENSE",
+   "status": "POSTED",
+   "direction": "DEBIT",
+   "amountPaise": 64900,
+   "at": "2026-10-15T09:00",
+   "categoryId": "subscriptions",
+   "merchant": "Netflix",
+   "accountId": "hsbc",
+   "toAccountId": null,
+   "splits": []
+  },
+  {
+   "id": "s03",
+   "type": "EXPENSE",
+   "status": "POSTED",
+   "direction": "DEBIT",
+   "amountPaise": 64900,
+   "at": "2026-11-15T09:00",
+   "categoryId": "subscriptions",
+   "merchant": "Netflix",
+   "accountId": "hsbc",
+   "toAccountId": null,
+   "splits": []
+  },
+  {
+   "id": "s04",
+   "type": "EXPENSE",
+   "status": "POSTED",
+   "direction": "DEBIT",
+   "amountPaise": 64900,
+   "at": "2026-11-16T09:00",
+   "categoryId": "subscriptions",
+   "merchant": "Netflix",
+   "accountId": "hsbc",
+   "toAccountId": null,
+   "splits": []
+  },
+  {
+   "id": "s10",
+   "type": "EXPENSE",
+   "status": "POSTED",
+   "direction": "DEBIT",
+   "amountPaise": 19900,
+   "at": "2026-09-02T09:00",
+   "categoryId": "subscriptions",
+   "merchant": "Varies",
+   "accountId": "hsbc",
+   "toAccountId": null,
+   "splits": []
+  },
+  {
+   "id": "s11",
+   "type": "EXPENSE",
+   "status": "POSTED",
+   "direction": "DEBIT",
+   "amountPaise": 21000,
+   "at": "2026-10-02T09:00",
+   "categoryId": "subscriptions",
+   "merchant": "Varies",
+   "accountId": "hsbc",
+   "toAccountId": null,
+   "splits": []
+  },
+  {
+   "id": "s12",
+   "type": "EXPENSE",
+   "status": "POSTED",
+   "direction": "DEBIT",
+   "amountPaise": 99900,
+   "at": "2026-11-02T09:00",
+   "categoryId": "subscriptions",
+   "merchant": "Varies",
+   "accountId": "hsbc",
+   "toAccountId": null,
+   "splits": []
+  },
+  {
+   "id": "s20",
+   "type": "EXPENSE",
+   "status": "POSTED",
+   "direction": "DEBIT",
+   "amountPaise": 69900,
+   "at": "2026-09-03T09:00",
+   "categoryId": "bills.mobile",
+   "merchant": "Jio",
+   "accountId": "hdfc",
+   "toAccountId": null,
+   "splits": []
+  },
+  {
+   "id": "s21",
+   "type": "EXPENSE",
+   "status": "POSTED",
+   "direction": "DEBIT",
+   "amountPaise": 69900,
+   "at": "2026-08-03T09:00",
+   "categoryId": "bills.mobile",
+   "merchant": "Jio",
+   "accountId": "hdfc",
+   "toAccountId": null,
+   "splits": []
+  },
+  {
+   "id": "z1",
+   "type": "EXPENSE",
+   "status": "POSTED",
+   "direction": "DEBIT",
+   "amountPaise": 30000,
+   "at": "2026-09-10T19:00",
+   "categoryId": "groceries",
+   "merchant": "Zepto",
+   "accountId": "hdfc",
+   "toAccountId": null,
+   "splits": []
+  },
+  {
+   "id": "z2",
+   "type": "EXPENSE",
+   "status": "POSTED",
+   "direction": "DEBIT",
+   "amountPaise": 30000,
+   "at": "2026-10-10T19:00",
+   "categoryId": "groceries",
+   "merchant": "Zepto",
+   "accountId": "hdfc",
+   "toAccountId": null,
+   "splits": []
+  },
+  {
+   "id": "z3",
+   "type": "EXPENSE",
+   "status": "POSTED",
+   "direction": "DEBIT",
+   "amountPaise": 32000,
+   "at": "2026-10-25T19:00",
+   "categoryId": "groceries",
+   "merchant": "Zepto",
+   "accountId": "hdfc",
+   "toAccountId": null,
+   "splits": []
+  },
+  {
+   "id": "z4",
+   "type": "EXPENSE",
+   "status": "POSTED",
+   "direction": "DEBIT",
+   "amountPaise": 150000,
+   "at": "2026-11-18T19:00",
+   "categoryId": "groceries",
+   "merchant": "Zepto",
+   "accountId": "hdfc",
+   "toAccountId": null,
+   "splits": []
+  },
+  {
+   "id": "c1",
+   "type": "EXPENSE",
+   "status": "POSTED",
+   "direction": "DEBIT",
+   "amountPaise": 899000,
+   "at": "2026-11-17T15:00",
+   "categoryId": "shopping",
+   "merchant": "Croma",
+   "accountId": "hdfc",
+   "toAccountId": null,
+   "splits": []
+  }
+ ],
+ "healthCases": [
+  {
+   "savingsRate": 62,
+   "adherence": 75,
+   "liquidity": 6550000,
+   "emergencyTarget": 30000000,
+   "essentialMonthly": 3000000,
+   "utilisation": 19,
+   "burden": 34,
+   "volatility": 120
+  },
+  {
+   "savingsRate": null,
+   "adherence": null,
+   "liquidity": 6550000,
+   "emergencyTarget": null,
+   "essentialMonthly": null,
+   "utilisation": null,
+   "burden": null,
+   "volatility": 120
+  },
+  {
+   "savingsRate": -5,
+   "adherence": 40,
+   "liquidity": -100,
+   "emergencyTarget": 30000000,
+   "essentialMonthly": null,
+   "utilisation": 95,
+   "burden": 70,
+   "volatility": null
+  }
+ ],
+ "occurrenceCases": [
+  [
+   "2026-01-31",
+   "MONTHLY",
+   "2026-02-01"
+  ],
+  [
+   "2026-01-31",
+   "QUARTERLY",
+   "2026-05-01"
+  ],
+  [
+   "2026-03-09",
+   "YEARLY",
+   "2026-03-10"
+  ],
+  [
+   "2026-12-15",
+   "ONE_TIME",
+   "2026-11-20"
+  ],
+  [
+   "2026-01-15",
+   "ONE_TIME",
+   "2026-11-20"
+  ],
+  [
+   "2024-02-29",
+   "YEARLY",
+   "2025-01-01"
+  ]
+ ],
+ "agentContext": {
+  "unknownMessages": 2,
+  "daysSinceSync": 5,
+  "daysSinceBackup": null
+ },
+ "reportKinds": [
+  "WEEK",
+  "LAST_WEEK",
+  "MONTH",
+  "LAST_MONTH",
+  "FY",
+  "LAST_FY"
+ ]
+}

@@ -110,3 +110,42 @@ export async function readUnknown(db: LocalDb): Promise<Suggestion[]> {
   let arr: any[] = []; try { arr = JSON.parse(text) } catch { return [] }
   return validate(db, msgs, Array.isArray(arr) ? arr : [])
 }
+
+// ================================================================== 1.4.0: Financial Q&A with findings, and briefings
+/**
+ * Checks Gemini's wording of Kosh's own findings before it is shown (same rules as the phone's Narrative.validate):
+ * every ₹ amount and percentage must already be in the facts, "fraud"-type words are refused, formatting is stripped.
+ */
+export function validateNarrative(out: string, facts: string): string | null {
+  const text = out.replace(/^#+\s*/gm, '').split('**').join('').replace(/^\s*[*-]\s+/gm, '• ').trim()
+  if (!text || text.length > 2000) return null
+  if (/\b(fraud|scam|stolen|irresponsible|wasteful)\b/i.test(text)) return null
+  const norm = (v: string) => { const s = v.replace(/,/g, ''); return s.includes('.') ? s.replace(/0+$/, '').replace(/\.$/, '') : s }
+  const nums = (re: RegExp, s: string) => new Set([...s.matchAll(re)].map(m => norm(m[1])))
+  const AMT = /₹\s?([\d,]+(?:\.\d{1,2})?)/g, PCT = /(\d+(?:\.\d+)?)\s?%/g
+  const known = new Set([...nums(AMT, facts), ...nums(PCT, facts), ...nums(/(\d[\d,]*)/g, facts)])
+  for (const n of nums(AMT, text)) if (!known.has(n)) return null
+  for (const n of nums(PCT, text)) if (!known.has(n)) return null
+  return text
+}
+export function cachedBriefing(key: string): { text: string; at: number } | null {
+  try { const v = localStorage.getItem('kosh.brief.' + key); return v ? JSON.parse(v) : null } catch { return null }
+}
+/** Gemini rewrites Kosh's locally calculated findings; validated and cached by the findings fingerprint (unchanged data → no new call). */
+export async function briefing(key: string, period: string, lines: string[]): Promise<{ text: string; at: number }> {
+  const c = cachedBriefing(key); if (c) return c
+  const facts = lines.map(l => '- ' + mask(l)).join('\n')
+  const out = await gemini(`These findings were calculated by Kosh from my own saved transactions for ${period}:\n${facts}\n\n` +
+    'Rewrite them as a short, calm briefing of at most 6 bullet points, most important first. Use only the figures given; do not invent numbers. ' +
+    'No judgemental words, never say fraud; end with at most one practical next step.', false, 700)
+  const text = validateNarrative(out, facts)
+  if (!text) throw new Error("Gemini's wording did not match Kosh's figures, so it was not shown.")
+  const v = { text, at: Date.now() }
+  try { localStorage.setItem('kosh.brief.' + key, JSON.stringify(v)) } catch { /* private mode: no cache */ }
+  return v
+}
+/** Q&A agent with Kosh's verified findings in the context; answers state their period or ask one clarifying question. */
+export const askWithFindings = (db: LocalDb, q: string, findings: string[]) => gemini(`My finances (aggregated):\n${context(db)}\n` +
+  (findings.length ? `\nFindings Kosh calculated this month (verified):\n${findings.map(f => '- ' + mask(f)).join('\n')}\n` : '') +
+  `\nQuestion: ${mask(q)}\nAnswer from the data only and say which period your figures cover. If the data cannot answer it, say what is missing; ` +
+  'if the period or measure is ambiguous, ask one short clarifying question instead. Use ₹ and Indian number formatting.', false, 1024)

@@ -65,6 +65,7 @@ import com.prash.kosh.ui.components.TxnRow
 import com.prash.kosh.ui.components.categoryPath
 import com.prash.kosh.ui.components.endMillis
 import com.prash.kosh.ui.components.formatDay
+import com.prash.kosh.ui.components.hidden
 import com.prash.kosh.ui.components.startMillis
 import com.prash.kosh.ui.theme.Expense
 import com.prash.kosh.ui.theme.Income
@@ -79,45 +80,58 @@ import java.time.YearMonth
 fun balanceOf(a: AccountEntity, f: AccountFlow?): Long = a.openingBalancePaise + (f?.inflow ?: 0) - (f?.outflow ?: 0)
 fun outstandingOf(a: AccountEntity, f: AccountFlow?): Long = -balanceOf(a, f)
 
-data class MoneySummary(val bankTotal: Long, val cash: Long, val cardOutstanding: Long)
+/** [bankTotal] = banks + wallets; [available] = banks + wallets + cash (spec "available liquidity"). Cards are separate. */
+data class MoneySummary(val bankTotal: Long, val cash: Long, val cardOutstanding: Long, val wallet: Long = 0, val available: Long = bankTotal + cash)
 
+/** Same rule as the web app (Analytics.liquidity): archived accounts, loan books and debit cards hold no spendable money. */
 fun moneySummary(accounts: List<AccountEntity>, flows: List<AccountFlow>): MoneySummary {
     val byId = flows.associateBy { it.accountId }
-    return MoneySummary(
-        bankTotal = accounts.filter { it.kind == "BANK" || it.kind == "WALLET" }.sumOf { balanceOf(it, byId[it.id]) },
-        cash = accounts.filter { it.kind == "CASH" }.sumOf { balanceOf(it, byId[it.id]) },
-        cardOutstanding = accounts.filter { it.kind == "CARD" }.sumOf { outstandingOf(it, byId[it.id]) },
-    )
+    val l = com.prash.kosh.engine.Analytics.liquidity(accounts.map {
+        com.prash.kosh.engine.Analytics.Account(it.id.toString(), it.kind, it.bank, it.archived, balanceOf(it, byId[it.id]))
+    })
+    return MoneySummary(bankTotal = l.bank + l.wallet, cash = l.cash, cardOutstanding = l.cardOutstanding, wallet = l.wallet, available = l.available)
 }
+
+/** Loan books (Lent / Borrowed) and debit cards are created on the web; the phone shows them apart from real wallets. */
+fun isLoanOrDebitCard(a: AccountEntity): Boolean =
+    com.prash.kosh.engine.Analytics.isLoanAccount(a.kind, a.bank) || com.prash.kosh.engine.Analytics.isDebitCard(a.kind, a.bank)
 
 /* ------------------------------------------------------------------ accounts */
 
 @Composable
-fun AccountsScreen(main: MainViewModel, onBack: () -> Unit, onOpenAccount: (Long) -> Unit = {}) {
+fun AccountsScreen(main: MainViewModel, onBack: (() -> Unit)?, onOpenAccount: (Long) -> Unit = {}) {
     val accounts by main.accounts.collectAsState()
     val flows by main.repo.db.transactions().observeAccountFlows().collectAsState(initial = emptyList())
     val scope = rememberCoroutineScope()
     var editing by remember { mutableStateOf<AccountEntity?>(null) }
     var fixing by remember { mutableStateOf<AccountEntity?>(null) }
+    var cardEdit by remember { mutableStateOf<AccountEntity?>(null) }
+    val profiles = rememberProfiles(main)
     val byId = flows.associateBy { it.accountId }
     val sum = moneySummary(accounts, flows)
+    cardEdit?.let { a -> CardDetailsDialog(main, a, profiles.cards[a.id]) { cardEdit = null } }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item { ScreenHeader("Accounts", onBack) }
         item {
             SectionCard {
+                Text("Available money", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                com.prash.kosh.ui.components.AnimatedAmount(Money.format(sum.available, showPaise = false), MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold))
+                Spacer(Modifier.height(8.dp))
                 Row {
-                    Figure("In banks", Money.format(sum.bankTotal, showPaise = false), Modifier.weight(1f))
-                    Figure("Cash", Money.format(sum.cash, showPaise = false), Modifier.weight(1f))
-                    Figure("Cards owed", Money.format(sum.cardOutstanding, showPaise = false), Modifier.weight(1f),
-                        color = if (sum.cardOutstanding > 0) Expense.forTheme() else MaterialTheme.colorScheme.onSurface)
+                    Figure("In banks", hidden(Money.format(sum.bankTotal - sum.wallet, showPaise = false)), Modifier.weight(1f))
+                    Figure("Wallets", hidden(Money.format(sum.wallet, showPaise = false)), Modifier.weight(1f))
+                    Figure("Cash", hidden(Money.format(sum.cash, showPaise = false)), Modifier.weight(1f))
                 }
+                Spacer(Modifier.height(8.dp))
+                Figure("Credit cards owed (not subtracted)", hidden(Money.format(sum.cardOutstanding, showPaise = false)),
+                    color = if (sum.cardOutstanding > 0) Expense.forTheme() else MaterialTheme.colorScheme.onSurface)
                 Text("Balances are opening balance plus everything Kosh has recorded since. Set opening balances for accurate figures.",
                     fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
             }
         }
-        listOf("BANK" to "Bank accounts", "CARD" to "Credit cards", "CASH" to "Cash", "WALLET" to "Wallets").forEach { (kind, title) ->
-            val list = accounts.filter { it.kind == kind }
+        listOf("BANK" to "Bank accounts", "CARD" to "Credit cards", "CASH" to "Cash", "WALLET" to "Wallets", "WEB" to "Lent, borrowed & debit cards (set up on the web)").forEach { (kind, title) ->
+            val list = if (kind == "WEB") accounts.filter(::isLoanOrDebitCard) else accounts.filter { it.kind == kind && !isLoanOrDebitCard(it) }
             if (list.isNotEmpty()) {
                 item(key = "h$kind") { Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp)) }
                 items(list, key = { it.id }) { a ->
@@ -126,12 +140,33 @@ fun AccountsScreen(main: MainViewModel, onBack: () -> Unit, onOpenAccount: (Long
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text(a.name, fontWeight = FontWeight.Medium)
-                                Text("In ${Money.format(f?.inflow ?: 0, showPaise = false)} · out ${Money.format(f?.outflow ?: 0, showPaise = false)}",
-                                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                val sub = when {
+                                    com.prash.kosh.engine.Analytics.isDebitCard(a.kind, a.bank) -> "Debit card · spending is charged to its bank account"
+                                    a.bank == "Lent" -> "Money you lent · not counted as available"
+                                    a.bank == "Borrowed" -> "Money you borrowed · not counted as available"
+                                    else -> "In ${Money.format(f?.inflow ?: 0, showPaise = false)} · out ${Money.format(f?.outflow ?: 0, showPaise = false)}"
+                                }
+                                Text(sub, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                if (kind == "CARD") {
+                                    val p = profiles.cards[a.id]
+                                    val r = com.prash.kosh.engine.Analytics.cardReport(cardInput(a, balanceOf(a, f), p), emptyList(), emptyList(),
+                                        com.prash.kosh.engine.Analytics.DateRange(LocalDate.now(IST), LocalDate.now(IST)), LocalDate.now(IST))
+                                    val bits = listOfNotNull(
+                                        r.limit?.let { "Limit ${hidden(Money.format(it, showPaise = false))} · ${r.utilisation}% used" },
+                                        r.totalDue?.let { "Due ${hidden(Money.format(it, showPaise = false))}" + (r.daysToDue?.let { n -> if (n < 0) " (${-n} days ago)" else if (n == 0) " today" else " in $n days" } ?: "") },
+                                    )
+                                    Text(if (bits.isEmpty()) "No limit or statement entered" else bits.joinToString(" · "), fontSize = 12.sp,
+                                        color = if (r.dueSoon) com.prash.kosh.ui.theme.Warning.forTheme() else MaterialTheme.colorScheme.onSurfaceVariant)
+                                    TextButton(onClick = { cardEdit = a }, contentPadding = PaddingValues(0.dp)) { Text("Card details") }
+                                }
                             }
-                            if (kind == "CARD") Text("Owed ${Money.format(outstandingOf(a, f), showPaise = false)}", fontWeight = FontWeight.SemiBold)
-                            else Text(Money.format(balanceOf(a, f), showPaise = false), fontWeight = FontWeight.SemiBold)
-                            Column(horizontalAlignment = Alignment.End) {
+                            when {
+                                kind == "CARD" -> Text("Owed ${hidden(Money.format(outstandingOf(a, f), showPaise = false))}", fontWeight = FontWeight.SemiBold)
+                                kind == "WEB" && com.prash.kosh.engine.Analytics.isDebitCard(a.kind, a.bank) -> {}
+                                kind == "WEB" -> Text(hidden(Money.format(kotlin.math.abs(balanceOf(a, f)), showPaise = false)), fontWeight = FontWeight.SemiBold)
+                                else -> Text(hidden(Money.format(balanceOf(a, f), showPaise = false)), fontWeight = FontWeight.SemiBold)
+                            }
+                            if (kind != "WEB") Column(horizontalAlignment = Alignment.End) {
                                 TextButton(onClick = { fixing = a }) { Text("Correct") }
                                 TextButton(onClick = { editing = a }) { Text("Edit") }
                             }
@@ -496,6 +531,7 @@ fun ReportsScreen(main: MainViewModel, onBack: () -> Unit) {
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item { ScreenHeader("Reports", onBack) }
+        item { SummaryReportCard(main) }
         item {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 REPORTS.forEach { (k, l) -> FilterChip(report == k, { report = k }, label = { Text(l) }) }

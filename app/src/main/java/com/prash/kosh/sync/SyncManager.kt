@@ -49,6 +49,9 @@ class AndroidSyncState(private val context: Context) : SyncState {
     override var uploadedDocs: Set<String>
         get() = p.getStringSet("docs", emptySet()) ?: emptySet()
         set(v) = p.edit { putStringSet("docs", v) }
+    /** 4 until the first sync with this version (then SyncEngine.SCHEMA). */
+    override var schemaSeen: Int
+        get() = p.getInt("schema", 4); set(v) = p.edit { putInt("schema", v) }
 
     var account: String?
         get() = p.getString("account", null); set(v) = p.edit { putString("account", v) }

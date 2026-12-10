@@ -62,6 +62,16 @@ class Settings(context: Context) {
         get() = p.getInt("sms_retention", 12)
         set(v) = p.edit { putInt("sms_retention", v) }
 
+    /** Privacy: show "₹ ••••" instead of amounts on Home, Insights and Accounts. */
+    var hideAmounts: Boolean
+        get() = p.getBoolean("hide_amounts", false)
+        set(v) = p.edit { putBoolean("hide_amounts", v) }
+
+    /** Period shown on Home and Insights (see ui.components.PeriodPreset). */
+    var homePeriod: String
+        get() = p.getString("home_period", "THIS_MONTH") ?: "THIS_MONTH"
+        set(v) = p.edit { putString("home_period", v) }
+
     var onboarded: Boolean
         get() = p.getBoolean("onboarded", false)
         set(v) = p.edit { putBoolean("onboarded", v) }

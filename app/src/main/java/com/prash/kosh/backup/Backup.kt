@@ -59,6 +59,10 @@ data class BackupData(
     val investmentEntries: List<InvestmentEntryEntity> = emptyList(),
     // Added in 1.1; null in older backups (restoring one keeps the message formats already taught).
     val taughtPatterns: List<com.prash.kosh.data.TaughtPatternEntity>? = null,
+    // Added in 2.0 (1.3.0); null in older backups (restoring one keeps what is already set).
+    val cardProfiles: List<com.prash.kosh.data.CardProfileEntity>? = null,
+    val categoryProfiles: List<com.prash.kosh.data.CategoryProfileEntity>? = null,
+    val userPrefs: List<com.prash.kosh.data.UserPrefEntity>? = null,
 ) {
     fun summary() = "${transactions.size} transactions, ${accounts.size} accounts, ${categories.size} categories, " +
         "${merchants.count { it.source == "USER" }} merchant rules, ${budgets.size} budgets, ${recurring.size} recurring payments, " +
@@ -126,6 +130,7 @@ class BackupManager(private val context: Context, private val db: AppDatabase) {
         budgets = db.budgets().all(), recurring = db.recurring().all(), goals = db.goals().all(),
         goalContributions = db.goals().allContributions(), investments = db.investments().all(),
         investmentEntries = db.investments().allEntries(), taughtPatterns = db.taught().all(),
+        cardProfiles = db.profiles().allCards(), categoryProfiles = db.profiles().allClasses(), userPrefs = db.profiles().allPrefs(),
     )
 
     /** Writes the encrypted backup to the chosen Drive/OneDrive file and keeps 7 local copies. */
@@ -170,6 +175,9 @@ class BackupManager(private val context: Context, private val db: AppDatabase) {
             db.goals().insertAll(data.goals); db.goals().insertAllContributions(data.goalContributions)
             db.investments().insertAll(data.investments); db.investments().insertAllEntries(data.investmentEntries)
             data.taughtPatterns?.let { db.taught().clear(); db.taught().insertAll(it) }
+            data.cardProfiles?.let { db.profiles().clearCards(); db.profiles().insertAllCards(it) }
+            data.categoryProfiles?.let { db.profiles().clearClasses(); db.profiles().insertAllClasses(it) }
+            data.userPrefs?.let { db.profiles().clearPrefs(); db.profiles().insertAllPrefs(it) }
             // Backups made before 1.1 have no Reimbursement category.
             if (db.categories().get(com.prash.kosh.engine.Taught.REIMBURSEMENT_CATEGORY) == null && db.categories().get("income") != null) {
                 db.categories().upsert(CategoryEntity(com.prash.kosh.engine.Taught.REIMBURSEMENT_CATEGORY, "Reimbursement", "income", "INCOME", "payments", 960))

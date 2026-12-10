@@ -142,4 +142,37 @@ class SyncEngineTest {
         assertEquals(0, b.db.sync().outboxCount())
         assertEquals(1, a.db.transactions().all().size)
     }
+
+    /** 2.0 (v5): card details, category classes and shared prefs sync; a device upgraded from an app that skipped
+     *  these tables re-reads the remote files once and catches up (older apps simply ignore the tables). */
+    @Test fun newTablesSyncAndUpgradedDeviceCatchesUp() = runBlocking {
+        val phone = device("phone"); val web = device("web")
+        assertEquals(SyncEngine.SetupResult.CreatedNew, phone.sync.setup("pass"))
+        assertEquals(SyncEngine.SetupResult.JoinedExisting, web.sync.setup("pass"))
+        val cardId = phone.db.accounts().insert(com.prash.kosh.data.AccountEntity(name = "HSBC ••8820", kind = "CARD", bank = "HSBC", last4 = "8820"))
+        phone.db.profiles().upsertCard(com.prash.kosh.data.CardProfileEntity(accountId = cardId, creditLimitPaise = 10_000_000, totalDuePaise = 1_700_000, dueDate = "2026-12-25", updatedAt = 1))
+        phone.db.profiles().upsertClass(com.prash.kosh.data.CategoryProfileEntity("food", "ESSENTIAL"))
+        phone.db.profiles().upsertPref(com.prash.kosh.data.UserPrefEntity("smallTicketPaise", "30000"))
+        phone.sync.syncNow(); web.sync.syncNow()
+
+        val card = web.db.profiles().allCards().single()
+        assertEquals("8820", web.db.accounts().get(card.accountId)!!.last4) // reference carried by uid
+        assertEquals(10_000_000L, card.creditLimitPaise)
+        assertEquals("ESSENTIAL", web.db.profiles().allClasses().single().spendClass)
+        assertEquals("30000", web.db.profiles().allPrefs().single().value)
+
+        // Make the web device look like it ran an app that skipped these tables (no rows, no sync records, old schema).
+        web.db.sync().setSuppress(1)
+        web.db.profiles().clearCards(); web.db.profiles().clearClasses(); web.db.profiles().clearPrefs()
+        web.db.openHelper.writableDatabase.execSQL("DELETE FROM sync_meta WHERE tbl IN ('card_profiles','category_profiles','user_prefs')")
+        web.db.sync().setSuppress(0)
+        web.state.schemaSeen = 4
+        web.sync.syncNow()
+        assertEquals(1, web.db.profiles().allCards().size)
+        assertEquals(1, web.db.profiles().allPrefs().size)
+        assertEquals(SyncEngine.SCHEMA, web.state.schemaSeen)
+        // Nothing was duplicated on the phone by the re-read.
+        phone.sync.syncNow()
+        assertEquals(1, phone.db.profiles().allCards().size)
+    }
 }

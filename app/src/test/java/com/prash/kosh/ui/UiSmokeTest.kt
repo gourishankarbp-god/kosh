@@ -6,6 +6,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.prash.kosh.data.AppDatabase
@@ -87,8 +88,30 @@ class UiSmokeTest {
     @Test fun moreAndSettingsScreensRender() {
         var opened = ""
         compose.setContent { KoshTheme { MoreScreen { opened = it } } }
-        compose.onNodeWithText("Accounts").performClick()
-        assertTrue(opened == "accounts")
+        compose.onNodeWithText("Budgets").performClick()
+        assertTrue(opened == "budgets")
+    }
+
+    @Test fun insightsShowsPeriodMetrics() {
+        compose.setContent { KoshTheme { com.prash.kosh.ui.screens.InsightsScreen(main, null) } }
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Net savings").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("₹250").fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test fun activitySwitchesToReviewQueue() {
+        compose.setContent { KoshTheme { com.prash.kosh.ui.screens.ActivityScreen(main, TransactionsViewModel(repo, main.month), {}) } }
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Swiggy").fetchSemanticsNodes().isNotEmpty() }
+        // Same action a screen reader uses; real taps are exercised by the screenshot tour.
+        compose.onNodeWithText("To review (1)").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Approve").fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test fun privacyToggleHidesAmounts() {
+        compose.setContent { KoshTheme { androidx.compose.runtime.CompositionLocalProvider(com.prash.kosh.ui.components.LocalHideAmounts provides true) {
+            DashboardScreen(main, DashboardViewModel(repo, main.month, main.categoriesById), {}, {})
+        } } }
+        compose.waitUntil(5_000) { compose.onAllNodesWithText(com.prash.kosh.ui.components.HIDDEN_AMOUNT).fetchSemanticsNodes().isNotEmpty() }
+        assertTrue(compose.onAllNodesWithText("₹250").fetchSemanticsNodes().isEmpty())
     }
 
     @Test fun merchantRulesListsDictionary() {

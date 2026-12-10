@@ -1,5 +1,9 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { useApp, useDb, go } from './app'
+import { useApp, useDb, go, useHide } from './app'
+import { liquidityOf, cardProfiles } from './metrics'
+import { CardDetails, GoalProjection } from './intel'
+import { IntelligencePanel, SummaryReport } from './intelligence'
+import { goalReport } from './analytics'
 import type { LocalDb, Row } from './db'
 import { firstKeptMonth, istMonth } from './db'
 import {
@@ -19,16 +23,16 @@ import { toast } from './toast'
 export const Card = ({ title, children, actions }: { title?: ReactNode; children: ReactNode; actions?: ReactNode }) => (
   <section className="card">{(title || actions) && <header><h3>{title}</h3><div className="actions">{actions}</div></header>}{children}</section>
 )
-const Stat = ({ label, value, tone }: { label: string; value: string; tone?: string }) => <div className={'stat ' + (tone ?? '')}><span>{label}</span><b>{value}</b></div>
-const Page = ({ title, children, actions }: { title: string; children: ReactNode; actions?: ReactNode }) => (
+export const Stat = ({ label, value, tone }: { label: string; value: string; tone?: string }) => <div className={'stat ' + (tone ?? '')}><span>{label}</span><b>{value}</b></div>
+export const Page = ({ title, children, actions }: { title: string; children: ReactNode; actions?: ReactNode }) => (
   <div className="page"><div className="page-head"><h1>{title}</h1><div className="actions">{actions}</div></div>{children}</div>
 )
-function Modal({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
+export function Modal({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
   useEffect(() => { const f = (e: KeyboardEvent) => e.key === 'Escape' && onClose(); addEventListener('keydown', f); return () => removeEventListener('keydown', f) }, [onClose])
   return <div className="modal-bg" onMouseDown={e => e.target === e.currentTarget && onClose()}><div className={'modal' + (wide ? ' wide' : '')}><header><h3>{title}</h3><button className="link" onClick={onClose}>✕</button></header>{children}</div></div>
 }
-const Field = ({ label, children }: { label: string; children: ReactNode }) => <label className="field"><span>{label}</span>{children}</label>
-const Bar = ({ pct, warn, ok }: { pct: number; warn?: boolean; ok?: boolean }) => <div className="bar"><i style={{ width: Math.min(100, pct) + '%' }} className={ok ? '' : warn || pct >= 100 ? 'warn' : pct >= 80 ? 'amber' : ''} /></div>
+export const Field = ({ label, children }: { label: string; children: ReactNode }) => <label className="field"><span>{label}</span>{children}</label>
+export const Bar = ({ pct, warn, ok }: { pct: number; warn?: boolean; ok?: boolean }) => <div className="bar"><i style={{ width: Math.min(100, pct) + '%' }} className={ok ? '' : warn || pct >= 100 ? 'warn' : pct >= 80 ? 'amber' : ''} /></div>
 
 /** Shown while adding/editing an expense: how it moves the matching budget(s). */
 function BudgetImpact({ lines, dateMillis, exclude, counts }: { lines: { categoryId: string; amountPaise: number }[]; dateMillis: number; exclude?: string; counts: boolean }) {
@@ -41,7 +45,7 @@ function BudgetImpact({ lines, dateMillis, exclude, counts }: { lines: { categor
     <small className={r.pctAfter >= 100 ? 'err' : 'muted'}>{r.pctAfter >= 100 ? `Over by ${money(-r.left)}` : `${money(r.left)} left after this`}{!counts && ' · counts once you approve it'}</small>
   </div>)}</div>
 }
-const Empty = ({ children }: { children: ReactNode }) => <p className="empty">{children}</p>
+export const Empty = ({ children }: { children: ReactNode }) => <p className="empty">{children}</p>
 
 function MonthSwitch({ ym, set, max }: { ym: string; set: (s: string) => void; max?: string }) {
   return <div className="month"><button onClick={() => set(addMonths(ym, -1))}>‹</button><b>{monthLabel(ym)}</b><button disabled={ym >= (max ?? thisMonth())} onClick={() => set(addMonths(ym, 1))}>›</button></div>
@@ -67,7 +71,7 @@ const typeLabel = (t: string) => ({ EXPENSE: 'Expense', INCOME: 'Income', TRANSF
 const statusLabel = (s: string) => ({ POSTED: 'Saved', PENDING_VERIFICATION: 'Check', NEEDS_REVIEW: 'Review', SUSPECTED_DUPLICATE: 'Duplicate?', REJECTED: 'Rejected' } as any)[s] ?? s
 const sign = (t: Txn) => (t.type === 'INCOME' || t.type === 'REFUND' ? '+' : t.type === 'TRANSFER' ? '' : '−')
 
-function TxnTable({ list, limit = 300 }: { list: Txn[]; limit?: number }) {
+export function TxnTable({ list, limit = 300 }: { list: Txn[]; limit?: number }) {
   const db = useDb(); const cats = categories(db)
   const [open, setOpen] = useState<string | null>(null)
   if (!list.length) return <Empty>No transactions.</Empty>
@@ -180,49 +184,6 @@ export function TxnEditor({ uid, initial, onClose }: { uid?: string; initial?: P
   </Modal>
 }
 
-// ====================================================================== Home
-export function Home() {
-  const db = useDb(); const cats = categories(db)
-  const [ym, setYm] = useState(thisMonth())
-  const tot = monthTotals(db, ym); const ms = moneySummary(db)
-  const top = byTopCategory(db, ym).slice(0, 8); const max = top[0]?.[1] ?? 1
-  const review = txns(db).filter(t => REVIEW_STATUSES.includes(t.status)).length
-  const recent = txns(db).filter(t => t.status !== 'REJECTED').sort((a, b) => b.dateMillis - a.dateMillis).slice(0, 8)
-  const budgets = budgetStatus(db, thisMonth()).slice(0, 4)
-  const openLoans = loanList(db).filter(l => !l.closed)
-  const owedToMe = openLoans.filter(l => l.kind === 'LENT').reduce((a, l) => a + Math.max(0, l.pending), 0)
-  const iOwe = openLoans.filter(l => l.kind === 'BORROWED').reduce((a, l) => a + Math.max(0, l.pending), 0)
-  const name = localStorage.getItem('kosh.name')
-  const [adding, setAdding] = useState(false)
-  return <Page title={`${greeting()}${name ? ', ' + name : ''}`} actions={<button className="primary" onClick={() => setAdding(true)}>+ Add transaction</button>}>
-    <MonthSwitch ym={ym} set={setYm} />
-    <div className="stats">
-      <Stat label="Income" value={money(tot.income, { paise: false })} tone="pos" /><Stat label="Spent" value={money(tot.expense, { paise: false })} tone="neg" />
-      <Stat label="Invested & premiums" value={money(tot.invested, { paise: false })} /><Stat label="Left over" value={money(tot.income + tot.refunds - tot.expense - tot.invested, { paise: false })} />
-    </div>
-    {tot.archived && <p className="muted">This month is archived in Drive: totals only. Open it under Archive for the transactions.</p>}
-    <div className="cols">
-      <Card title="Where the money went">{top.length ? top.map(([c, v]) => <div key={c} className="catrow"><span>{cats.get(c)?.name ?? c}</span><Bar pct={v * 100 / max} /><b>{compact(v)}</b></div>) : <Empty>No spending recorded.</Empty>}</Card>
-      <div>
-        <Card title="Money">
-          <div className="kv"><span>In bank accounts</span><b>{money(ms.bank, { paise: false })}</b></div>
-          <div className="kv"><span>Cash in hand</span><b>{money(ms.cash, { paise: false })}</b></div>
-          <div className="kv"><span>Credit cards owed</span><b>{money(ms.cards, { paise: false })}</b></div>
-          <a href="#/accounts" className="small">Accounts →</a>
-        </Card>
-        {openLoans.length > 0 && <Card title="Lent & borrowed" actions={<a href="#/loans">Loans →</a>}>
-          {owedToMe > 0 && <div className="kv"><span>Owed to you ({openLoans.filter(l => l.kind === 'LENT' && l.pending > 0).length})</span><b>{money(owedToMe, { paise: false })}</b></div>}
-          {iOwe > 0 && <div className="kv"><span>You owe ({openLoans.filter(l => l.kind === 'BORROWED' && l.pending > 0).length})</span><b>{money(iOwe, { paise: false })}</b></div>}
-        </Card>}
-        {review > 0 && <Card title="Waiting for you"><p>{review} transaction(s) to check. <a href="#/review">Review →</a></p></Card>}
-        {budgets.length > 0 && <Card title="Budgets this month">{budgets.map(b => <a key={b.uid} href="#/budgets" className="catrow plain" title={`${money(b.available - b.spent, { paise: false })} left`}><span>{b.name}</span><Bar pct={b.pct} warn={b.pct >= 100} /><b>{b.pct}%</b></a>)}</Card>}
-      </div>
-    </div>
-    <Card title="Recent" actions={<a href="#/txns">All transactions →</a>}><TxnTable list={recent} /></Card>
-    {adding && <TxnEditor onClose={() => setAdding(false)} />}
-  </Page>
-}
-
 // ====================================================================== Transactions (search & filters)
 export function Transactions() {
   const db = useDb()
@@ -300,11 +261,15 @@ export function Accounts({ arg }: { arg?: string }) {
       {fix && <BalanceFixer a={fix} onClose={() => setFix(null)} />}</Page>
   }
   const list = accounts(db); const cards = debitCards(db)
+  const { hide } = useHide(); const m = (p: number) => hide ? '₹ ••••' : money(p); const liq = liquidityOf(db)
+  const [card, setCard] = useState<Account | null>(null); const profs = cardProfiles(db)
   return <Page title="Accounts" actions={<button className="primary" onClick={() => setEdit({ kind: 'BANK', openingBalancePaise: 0 })}>+ Add account</button>}>
+    <div className="stats"><Stat label="Available money" value={m(liq.available)} tone="pos" /><Stat label="In banks" value={m(liq.bank)} /><Stat label="Cash & wallets" value={m(liq.cash + liq.wallet)} /><Stat label="Credit cards owed (not subtracted)" value={m(liq.cardOutstanding)} tone="neg" /></div>
     <p className="muted">Balances = opening balance + money in − money out from saved transactions. Transfers (ATM withdrawals, card bill payments) move money between accounts and are not spending or income.</p>
     <Card><table className="tbl"><thead><tr><th>Account</th><th>Type</th><th className="r">Balance / owed</th><th /></tr></thead>
       <tbody>{list.map(a => <tr key={a.uid}><td><a href={'#/accounts/' + a.uid}>{a.name}</a></td><td>{({ BANK: 'Bank', CARD: 'Credit card', CASH: 'Cash', WALLET: 'Wallet' } as any)[a.kind] ?? a.kind}</td>
-        <td className="r">{a.kind === 'CARD' ? `${money(-balanceOf(a, f))} owed` : money(balanceOf(a, f))}</td><td className="r nowrap"><button onClick={() => setFix(a)}>Correct balance</button> <button className="link" onClick={() => setEdit(a)}>Edit</button></td></tr>)}</tbody></table></Card>
+        <td className="r">{a.kind === 'CARD' ? `${m(-balanceOf(a, f))} owed` : m(balanceOf(a, f))}</td><td className="r nowrap">{a.kind === 'CARD' && <><button onClick={() => setCard(a)}>Card details</button> </>}<button onClick={() => setFix(a)}>Correct balance</button> <button className="link" onClick={() => setEdit(a)}>Edit</button></td></tr>)}</tbody></table>
+      {list.some(a => a.kind === 'CARD') && <p className="muted">{list.filter(a => a.kind === 'CARD').map(a => { const p = profs.get(a.uid); return `${a.name}: ${p?.creditLimitPaise ? 'limit ' + m(p.creditLimitPaise) : 'no limit entered'}${p?.dueDate ? ' · due ' + fmtDay(fromIstDate(p.dueDate)) + (p.totalDuePaise ? ' (' + m(p.totalDuePaise) + ')' : '') : ''}` }).join(' · ')}</p>}</Card>
     <Card title="Debit cards" actions={<button onClick={() => setEdit({ kind: 'WALLET', bank: 'debit:', openingBalancePaise: 0 })}>+ Add debit card</button>}>
       {cards.length ? <table className="tbl"><tbody>{cards.map(c => { const l = debitCardLink(db, c); return <tr key={c.uid}><td>{c.name}</td>
         <td>{l ? <>spends are charged to <b>{l.name}</b></> : <span className="err">not linked to a bank account</span>}</td><td className="r"><button className="link" onClick={() => setEdit(c)}>Edit</button></td></tr> })}</tbody></table>
@@ -312,6 +277,7 @@ export function Accounts({ arg }: { arg?: string }) {
     </Card>
     {edit && <AccountEditor a={edit} onClose={() => setEdit(null)} />}
     {fix && <BalanceFixer a={fix} onClose={() => setFix(null)} />}
+    {card && <CardDetails a={card} onClose={() => setCard(null)} />}
   </Page>
 }
 /**
@@ -493,7 +459,8 @@ export function Goals() {
     <div className="cards">{goals.map(g => { const saved = contrib.filter(c => c.goalId === g.uid).reduce((s, c) => s + c.amountPaise, 0); const pct = Math.round(saved * 100 / Math.max(1, g.targetPaise))
       return <Card key={g.uid} title={g.name} actions={<><button className="link" onClick={() => setEdit(g)}>Edit</button><button onClick={() => { setAdd(g); setAmt('') }}>+ Add money</button></>}>
         <div className="kv"><span>{money(saved, { paise: false })} of {money(g.targetPaise, { paise: false })}</span><b>{pct}%</b></div><Bar pct={pct} />
-        {g.targetDate && <small className="muted">By {fmtDay(fromIstDate(g.targetDate))}</small>}</Card> })}</div>
+        {g.targetDate && <small className="muted">By {fmtDay(fromIstDate(g.targetDate))}</small>}
+        <GoalProjection g={goalReport(g.targetPaise, contrib.filter(c => c.goalId === g.uid).map(c => ({ amountPaise: c.amountPaise, dateMillis: c.dateMillis })), g.targetDate ?? null, istDate(Date.now()))} /></Card> })}</div>
     {edit && <Modal title="Goal" onClose={() => setEdit(null)}>
       <Field label="Name"><input value={edit.name ?? ''} onChange={e => setEdit({ ...edit, name: e.target.value })} /></Field>
       <Field label="Kind"><select value={edit.kind} onChange={e => setEdit({ ...edit, kind: e.target.value })}><option value="SAVINGS">Savings</option><option value="EMERGENCY">Emergency fund</option><option value="PURCHASE">Purchase</option></select></Field>
@@ -608,6 +575,7 @@ export function Reports() {
   const asCsv = () => downloadText(fileBase + '.csv', [head, ...rows.map(r => r.map((v, i) => money_cols.has(i) ? (Number(v) / 100).toFixed(2) : v))].map(r => r.map(csvEscape).join(',')).join('\n'))
   const asXlsx = async () => { const XLSX = await import('xlsx'); const ws = XLSX.utils.aoa_to_sheet([head, ...rows.map(r => r.map((v, i) => money_cols.has(i) ? Number(v) / 100 : v))]); const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, kind.slice(0, 30)); XLSX.writeFile(wb, fileBase + '.xlsx') }
   return <Page title="Reports" actions={<><button onClick={asCsv}>CSV</button><button onClick={asXlsx}>Excel</button><button onClick={() => print()}>Print / PDF</button></>}>
+    <SummaryReport />
     <div className="tabs">{REPORTS.map(r => <button key={r} className={r === kind ? 'on' : ''} onClick={() => setKind(r)}>{r}</button>)}</div>
     {kind !== 'Annual' && <div className="filters">
       <Field label="Financial year"><select value={fy} onChange={e => { setFy(Number(e.target.value)); setPeriod('fy') }}>{years.map(y => <option key={y} value={y}>{fyLabel(y)}</option>)}</select></Field>
@@ -668,11 +636,13 @@ export function Assistant() {
   const unknown = AI.unknownMessages(db).length
   const run = async (label: string, f: () => Promise<void>) => { setBusy(label); setErr(''); try { await f() } catch (e: any) { setErr(e.message) } setBusy('') }
   const hasKey = !!AI.aiSettings.key
+  const [lines, setLines] = useState<string[]>([])
   return <Page title="AI assistant">
+    <IntelligencePanel onLines={setLines} />
     {!hasKey && <p className="note">Add your free Gemini API key in <a href="#/settings">Settings</a> to use the assistant.</p>}
-    <Card title="Ask about your money"><p className="muted">Gemini sees monthly totals, categories and top merchants only — never account numbers, names or message text.</p>
-      <div className="row"><input className="grow" value={q} onChange={e => setQ(e.target.value)} onKeyDown={e => e.key === 'Enter' && q && run('ask', async () => setA(await AI.ask(db, q)))} placeholder="How much did I spend on food delivery this financial year?" />
-        <button className="primary" disabled={!hasKey || !q || !!busy} onClick={() => run('ask', async () => setA(await AI.ask(db, q)))}>{busy === 'ask' ? 'Thinking…' : 'Ask'}</button></div>
+    <Card title="Ask about your money"><p className="muted">Gemini sees monthly totals, categories, top merchants and the findings above only — never account numbers, names or message text.</p>
+      <div className="row"><input className="grow" value={q} onChange={e => setQ(e.target.value)} onKeyDown={e => e.key === 'Enter' && q && run('ask', async () => setA(await AI.askWithFindings(db, q, lines)))} placeholder="How much did I spend on food delivery this financial year?" />
+        <button className="primary" disabled={!hasKey || !q || !!busy} onClick={() => run('ask', async () => setA(await AI.askWithFindings(db, q, lines)))}>{busy === 'ask' ? 'Thinking…' : 'Ask'}</button></div>
       {a && <div className="answer">{a}</div>}</Card>
     <Card title="Monthly summary" actions={<MonthSwitch ym={ym} set={setYm} />}>
       {saved ? <div className="answer">{saved.text}</div> : <Empty>No summary for {monthLabel(ym)} yet.</Empty>}

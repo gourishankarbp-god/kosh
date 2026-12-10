@@ -252,7 +252,7 @@ fun ArchiveMonthScreen(month: String, onBack: () -> Unit) {
 /* ------------------------------------------------------------------ AI assistant */
 
 @Composable
-fun AssistantScreen(main: MainViewModel, onBack: () -> Unit) {
+fun AssistantScreen(main: MainViewModel, onBack: (() -> Unit)?, onOpen: (String) -> Unit = {}, onOpenTxn: (Long) -> Unit = {}) {
     val ctx = LocalContext.current
     val app = KoshApp.get(ctx)
     val ai = app.ai
@@ -268,6 +268,7 @@ fun AssistantScreen(main: MainViewModel, onBack: () -> Unit) {
     var unknownCount by remember { mutableStateOf(0) }
     val suggestions = remember { mutableStateListOf<Pair<AiSuggestion, Boolean>>() }
     var info by remember { mutableStateOf<String?>(null) }
+    var findingLines by remember { mutableStateOf<List<String>>(emptyList()) }
 
     LaunchedEffect(Unit) {
         unknownCount = withContext(Dispatchers.IO) { ai.unknownMessages().size }
@@ -279,12 +280,13 @@ fun AssistantScreen(main: MainViewModel, onBack: () -> Unit) {
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { ScreenHeader("AI assistant", onBack) }
+        item { IntelligenceSection(main, onOpen, onOpenTxn) { findingLines = it } }
         item {
             SectionCard(title = "Ask about your money") {
-                Text("Answers use monthly totals, categories and top merchants only — never account numbers, names or message text.", fontSize = 13.sp)
+                Text("Answers use monthly totals, categories, top merchants and the findings above — never account numbers, names or message text.", fontSize = 13.sp)
                 OutlinedTextField(question, { question = it }, Modifier.fillMaxWidth().padding(top = 8.dp), placeholder = { Text("e.g. How much did I spend on food delivery this year?") })
                 Button(enabled = hasKey && question.isNotBlank() && busy == null, modifier = Modifier.padding(top = 8.dp),
-                    onClick = { run("ask") { answer = withContext(Dispatchers.IO) { ai.ask(question) } } }) { Text(if (busy == "ask") "Thinking…" else "Ask") }
+                    onClick = { run("ask") { answer = withContext(Dispatchers.IO) { ai.ask(question, findingLines) } } }) { Text(if (busy == "ask") "Thinking…" else "Ask") }
                 answer?.let { Text(it, Modifier.padding(top = 10.dp)) }
             }
         }
